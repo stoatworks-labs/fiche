@@ -13,6 +13,8 @@ effect for [Resolume](https://resolume.com) Arena and Avenue. Whip pans, crash z
 focus knob that hunts before it settles: everything that made the library reading room
 such a joy.
 
+The [project page](https://stoatworks-labs.com/software/fiche/) has the downloads, the [user guide](https://stoatworks-labs.com/software/fiche/guide/) and the video.
+
 ![A crash zoom out to the top right corner of a microfiche card: the eye-readable header CARD 1 OF 1, a grid of frames each holding the clip, the clear glass of the reader beyond the card's edge, and the whole picture still smeared and soft from the zoom](docs/hero.png)
 
 <sub>One frame, rendered by `mftest` (the offline harness) rather than captured from
