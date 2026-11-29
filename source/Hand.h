@@ -108,6 +108,21 @@ struct Settings
 	double screenW       = reader::kScreenWidth;
 	double screenH       = reader::kScreenWidth * 9.0 / 16.0;
 	uint32_t seed        = 1;
+
+	/// Every field: the plugin tells a repeat of an instant from a change of
+	/// the hand's inputs at a stopped instant by this.
+	bool operator==( const Settings& o ) const
+	{
+		return manual == o.manual && browse == o.browse && dwell == o.dwell && synced == o.synced && fittsB == o.fittsB
+		       && noiseK == o.noiseK && crashZoom == o.crashZoom && skill == o.skill && rigid == o.rigid && gripHz == o.gripHz
+		       && gripZeta == o.gripZeta && readZoom == o.readZoom && manualX == o.manualX && manualY == o.manualY
+		       && manualDefocus == o.manualDefocus && aperture == o.aperture && parfocal == o.parfocal && screenW == o.screenW
+		       && screenH == o.screenH && seed == o.seed;
+	}
+	bool operator!=( const Settings& o ) const
+	{
+		return !( *this == o );
+	}
 };
 
 /// What the reader is doing at one instant: the carriage (the card point at

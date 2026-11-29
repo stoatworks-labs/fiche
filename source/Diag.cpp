@@ -7,6 +7,8 @@
 
 #if defined( _WIN32 )
 	#include <windows.h>
+#else
+	#include <sys/stat.h>
 #endif
 
 namespace fiche::diag
@@ -67,8 +69,21 @@ void createDirectories( const std::string& path )
 	}
 	CreateDirectoryA( path.c_str(), nullptr );
 #else
-	std::string command = "mkdir -p '" + path + "'";
-	(void)std::system( command.c_str() );
+	// mkdir(2), one component at a time. This was `std::system( "mkdir -p
+	// '" + path + "'" )` from the first constructor: a shell forked inside the
+	// host, milliseconds of it, and a single quote anywhere in $HOME (or
+	// FICHE_LOG_DIR) ended the quoted word early, so the folder was never made
+	// and nothing was ever logged. An existing component fails with EEXIST,
+	// which is fine.
+	std::string partial;
+	partial.reserve( path.size() );
+	for( size_t i = 0; i < path.size(); ++i )
+	{
+		partial += path[ i ];
+		if( path[ i ] == '/' && partial.size() > 1 )
+			(void)::mkdir( partial.c_str(), 0755 );
+	}
+	(void)::mkdir( path.c_str(), 0755 );
 #endif
 }
 

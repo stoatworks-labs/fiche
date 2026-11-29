@@ -178,9 +178,23 @@ fi
 #---------------------------------------------------------------------------
 step "Checks (this Mac's GPU, 1280x720 and 320x180)"
 #---------------------------------------------------------------------------
-# Every claim the README makes, in the order the README makes them.
-CHECKS="identity mips dark magnify defocus field track carriage shutter hunt stock screen filmed sync endless resize state"
-for check in $CHECKS fitts operator-law cues names; do
+# Every claim the README makes, in the order the README makes them. instant,
+# clock and construct are host facts, not driver ones, so they run here only:
+#   --instant    every draw of an instant drawn three times (Resolume's preview,
+#                output and thumbnail) is the single draw's picture, to the bit;
+#                on a stopped clock a control moved redraws the instant at once
+#   --clock      Resolume's undeclared millisecond clock, and a seconds one, once
+#                and thrice an instant: the unit is voted and the hand steps one
+#                host frame on every instant, the hand-over from the wall clock
+#                included, and never on a repeat
+#   --glstate    a host with its own state bound gets it back from InitGL,
+#                ProcessOpenGL and DeInitGL, and none of it reaches the picture
+#                (also on the software renderer, to 1e-5: it is not bit-
+#                reproducible between two instances, by a float ULP or two)
+#   --construct  the first constructor takes microseconds and makes no folder;
+#                InitGL opens the log, under a path with a quote and a space
+CHECKS="identity mips dark magnify defocus field track carriage shutter hunt stock screen filmed sync endless resize state glstate"
+for check in $CHECKS instant clock construct fitts operator-law cues names; do
 	if out=$( "$MFTEST" --$check 2>&1 ); then
 		printf '   ok   mftest --%s: %s checks\n' "$check" "$( printf '%s\n' "$out" | grep -c '^  ok' )"
 	else
@@ -203,6 +217,43 @@ for check in $CHECKS; do
 		fail "mftest --$check on the software renderer -- run: MFTEST_RENDERER=software $MFTEST --$check --size 320x180"
 	fi
 done
+
+#---------------------------------------------------------------------------
+step "Constructor"
+#---------------------------------------------------------------------------
+# A process of its own, so its constructor is the first: with FICHE_LOG_DIR at
+# a fresh plain path, which the old constructor's `mkdir -p` did make.
+base="$( mktemp -d )"
+if out=$( FICHE_LOG_DIR="$base/plain/logs" "$MFTEST" --construct 2>&1 ); then
+	printf '   ok   %s\n' "$( printf '%s\n' "$out" | grep -m1 '^  ok    construct:' | sed 's/^  ok    //' )"
+else
+	printf '%s\n' "$out" | grep -E 'FAIL' | sed 's/^/      /'
+	fail "mftest --construct with FICHE_LOG_DIR=$base/plain/logs"
+fi
+rm -rf "$base"
+
+#---------------------------------------------------------------------------
+step "Repeat draws"
+#---------------------------------------------------------------------------
+# Resolume draws each instant two or more times at one host time. 120 frames
+# of the defaults' operator, and of a Manual hand swept through a loose
+# carriage, drawn once and three times an instant, must be the same bytes --
+# and must move, or the comparison sees nothing.
+dir="$( mktemp -d )"
+printf '0 Operator 1\n0 Carriage Play 1\n0 Shutter 1\n0 Position X 0.3\n119 Position X 0.7\n' > "$dir/manual.txt"
+frame=$(( 320 * 180 * 4 ))
+for run in auto manual; do
+	script=()
+	[[ "$run" == manual ]] && script=( --script "$dir/manual.txt" )
+	"$MFTEST" --film 120 --size 320x180 "${script[@]}" --repeat 1 > "$dir/$run-once.raw" 2>/dev/null || fail "mftest --film ($run, once)"
+	"$MFTEST" --film 120 --size 320x180 "${script[@]}" --repeat 3 > "$dir/$run-thrice.raw" 2>/dev/null || fail "mftest --film ($run, thrice)"
+	cmp -s <( head -c "$frame" "$dir/$run-once.raw" ) <( tail -c "$frame" "$dir/$run-once.raw" ) \
+		&& fail "$run: the first and last of 120 frames are the same -- the comparison cannot see a difference"
+	cmp -s "$dir/$run-once.raw" "$dir/$run-thrice.raw" \
+		|| fail "$run: 120 frames drawn three times an instant are not the frames drawn once"
+	echo "ok   $run: 120 frames drawn three times an instant are byte-identical to the frames drawn once"
+done
+rm -rf "$dir"
 
 #---------------------------------------------------------------------------
 step "Offline (what CI runs)"
@@ -278,6 +329,23 @@ step "Dead controls"
 #---------------------------------------------------------------------------
 # The only thing that catches a uniform whose name does not match the C++.
 python3 tools/sweep.py --build "$BUILD" || fail "a dead control"
+
+#---------------------------------------------------------------------------
+step "Arena presets"
+#---------------------------------------------------------------------------
+# The XML compiled into both plugins (presets/arena/**.xml) must be what
+# presets/arena.json says, built by the fleet kit in
+# stoatworks-backend/resolume-presets. The kit lives outside this repo, so a
+# machine without the backend checkout skips the check.
+KIT="${ARENA_PRESETS_KIT:-$HOME/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py}"
+if [[ ! -f "$KIT" ]]; then
+	printf '   skipped: no kit at %s -- presets/arena/**.xml is UNCHECKED\n' "$KIT"
+elif python3 "$KIT" build . --check >/dev/null 2>&1; then
+	printf '   ok   presets/arena/**.xml agrees with presets/arena.json\n'
+else
+	fail "presets/arena/**.xml is stale: run $KIT build ."
+fi
+
 
 #---------------------------------------------------------------------------
 step "Cost"

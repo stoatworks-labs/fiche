@@ -1,5 +1,7 @@
 #include "Fiche.h"
 
+#include "ArenaPresets.h"
+
 #include "Diag.h"
 #include "Font.h"
 #include "GLState.h"
@@ -29,12 +31,31 @@ static CFFGLPluginInfo PluginInfo(
 
 namespace
 {
+/// An allocation is judged by glGetError afterwards, which answers with the
+/// OLDEST error pending -- one the host left uncollected, too, and then the
+/// clip's buffer "failed", the draw returned FF_FAIL and the effect showed
+/// nothing until the next frame. Collected first, so the answer is ours.
+void drainGLErrors()
+{
+	for( int i = 0; i < 16 && glGetError() != GL_NO_ERROR; ++i )
+	{
+	}
+}
+
 /// Frames that must agree before the host's clock unit is settled.
 constexpr int kClockVotes = 4;
 
 /// Seconds of host time a single frame is allowed to advance the clock by. A
 /// stalled host must not dump a minute of browsing into one frame.
 constexpr double kMaxFrameDelta = 0.25;
+
+/// A draw whose host time moved by less than this is the same instant drawn
+/// again, not a new frame: Resolume draws one instant for its preview, its
+/// output and a thumbnail. Half a millisecond is 2000 fps.
+constexpr double kRepeatSeconds = 0.0005;
+/// More repeats in a row than any host draws one instant for. Past this the
+/// clock has stopped, and every draw counts as a frame again.
+constexpr int kMaxRepeats = 8;
 
 /// The filmed store may take this much memory, mips included.
 constexpr double kStoreBudgetBytes = 256.0 * 1024.0 * 1024.0;
@@ -91,6 +112,18 @@ uint32_t thresholdU32( double probability )
 } // namespace
 
 //---------------------------------------------------------------------------
+namespace
+{
+// The preset installer logs once, from the first constructor in Resolume, which
+// can come before InitGL has opened the log: open it here (idempotent, and
+// mkdir(2) rather than a shell) rather than lose the line.
+void presetLog( const std::string& message )
+{
+	fiche::diag::init();
+	fiche::diag::info( message );
+}
+} // namespace
+
 Fiche::Fiche() : title( kDefaultTitle )
 {
 	SetMinInputs( 1 );
@@ -151,12 +184,26 @@ Fiche::Fiche() : title( kDefaultTitle )
 
 	FFGLLog::LogToHost( "Created Fiche effect" );
 
-	diag::init();
+	//No diag::init here. A constructor must take microseconds: Arena 7.29
+	//deinitialises one instance on another thread while it constructs the
+	//next, and deletes the SDK's prototype mid-instantiateGL if this is
+	//slow. The log opened here, with a std::system( "mkdir -p ..." ): a
+	//shell forked inside the host, milliseconds of it, on the first
+	//constructor of every scan. It opens in InitGL now, with mkdir(2).
+
+	// Resolume's own preset menu: write the bundled presets into its preset
+	// folder before Arena reads it. Once per process; nothing outside Resolume.
+	stoatworks::arena_presets::installBundled( &presetLog );
 }
 
 //---------------------------------------------------------------------------
 FFResult Fiche::InitGL( const FFGLViewportStruct* vp )
 {
+	//Building the quad through ffglex leaves the vertex array and the array
+	//buffer at 0, and the textures below are made on the host's active unit.
+	const HostGLState hostState;
+
+	diag::init();
 	diag::info( std::string( "GL vendor=" ) + glStringOrUnknown( GL_VENDOR ) + " renderer=" + glStringOrUnknown( GL_RENDERER )
 	            + " version=" + glStringOrUnknown( GL_VERSION ) );
 
@@ -225,6 +272,7 @@ FFResult Fiche::InitGL( const FFGLViewportStruct* vp )
 
 	glGenTextures( 1, &bowTexture );
 	bowBuilt = false;
+	glBindTexture( GL_TEXTURE_2D, 0 );
 
 	diag::info( "initialised" );
 	return CFFGLPlugin::InitGL( vp );
@@ -242,7 +290,7 @@ FFResult Fiche::SetTime( double time )
 //plausible sits between 1 and 1000.
 double Fiche::nowSeconds()
 {
-	const double wallNow = wallSeconds();
+	const double wallNow = wallOverride >= 0.0 ? wallOverride : wallSeconds();
 	if( wallStart < 0.0 )
 		wallStart = wallNow;
 
@@ -264,13 +312,42 @@ double Fiche::nowSeconds()
 				++millisVotes;
 
 			if( secondsVotes >= kClockVotes || millisVotes >= kClockVotes )
-				clockScale = millisVotes > secondsVotes ? 0.001 : 1.0;
+			{
+				clockScale   = millisVotes > secondsVotes ? 0.001 : 1.0;
+				clockSettled = true;
+				settledStep  = hostDelta * clockScale;
+			}
 		}
 	}
 	lastRawTime  = raw;
 	lastWallTime = wallNow;
 
 	return clockScale != 0.0 ? raw * clockScale : wallNow - wallStart;
+}
+
+//Resolume draws each instant more than once -- its preview, its output, its
+//thumbnails -- with SetTime repeating the same time. The hand is integrated
+//over the host's dt, which is 0 on a repeat, and that was the trouble: the
+//exposure is Shutter x dt, so a repeat drew the carriage with no smear at
+//all (the whip pans the effect is about, gone from every view but the first
+//to draw), and a Manual hand at dt 0 jumped the carriage onto Position X / Y
+//and stopped it dead, so the grip's give never showed and the views
+//disagreed about where the carriage was. Before the unit is settled the clock
+//is the wall's, which moves between two draws of one instant. A draw whose
+//host time moved by less than kRepeatSeconds is a repeat and moves nothing
+//-- not the hand, the camera, the beat, the clock or the unit vote -- and is
+//drawn from the exposure the instant already has, for up to kMaxRepeats in a
+//row; more is a host clock that has stopped, and the draws count again. In
+//raw units until the unit is known: a repeat is exactly 0 in either.
+bool Fiche::repeatDraw()
+{
+	if( !hostTimeSeen || hostTime < 0.0 || lastDrawHostTime < 0.0 || ( clockHooks & kClockHookNoRepeatGuard ) != 0 )
+		return false;
+	const double step = ( hostTime - lastDrawHostTime ) * ( clockScale != 0.0 ? clockScale : 1.0 );
+	if( step >= 0.0 && step < kRepeatSeconds )
+		return ++repeatRun <= kMaxRepeats;
+	repeatRun = 0;
+	return false;
 }
 
 //---------------------------------------------------------------------------
@@ -282,6 +359,7 @@ bool Fiche::ensureLive( int width, int height )
 	if( liveTexture != 0 && liveW == width && liveH == height )
 		return true;
 	releaseLive();
+	drainGLErrors();
 	liveLevels = levelsFor( width, height );
 	glGenTextures( 1, &liveTexture );
 	glBindTexture( GL_TEXTURE_2D, liveTexture );
@@ -325,6 +403,7 @@ bool Fiche::ensureStore( int width, int height, int frames )
 	const bool keep = resizeKeepsStore && storeTexture != 0;
 	const int keptExposures = exposures;
 	releaseStore();
+	drainGLErrors();
 	storeLevels = levelsFor( w, h );
 	glGenTextures( 1, &storeTexture );
 	glBindTexture( GL_TEXTURE_2D_ARRAY, storeTexture );
@@ -429,16 +508,38 @@ FFResult Fiche::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 
 	//The host's state, read before anything of ours changes it, and put back
 	//whichever way out of here it is.
-	ScopedGLState scopedState;
-	const GLint* hostViewport = scopedState.saved.viewport;
+	const HostGLState hostState;
+	const GLint* hostViewport = hostState.viewport;
 
 	//---------------------------------------------------------------------
 	// The clock. dt is bounded so a stall does not dump seconds of browsing
-	// into one frame.
+	// into one frame. A repeat of the instant moves nothing (repeatDraw).
 	//---------------------------------------------------------------------
-	const double now = nowSeconds();
-	const double dt  = lastNow >= 0.0 && now > lastNow ? std::min( now - lastNow, kMaxFrameDelta ) : 0.0;
-	lastNow          = now;
+	bool repeated = repeatDraw();
+	double now    = lastNow, dt = 0.0;
+	bool clockSwitched  = false;
+	if( !repeated )
+	{
+		if( hostTimeSeen && hostTime >= 0.0 )
+			lastDrawHostTime = hostTime;
+		clockSettled = false;
+		now          = nowSeconds();
+		//The frame the vote settles on moves from the wall clock to the
+		//host's, and the difference between the two is the host's origin:
+		//anything (a day, for Resolume on a Mac). It used to be taken as
+		//elapsed time, so four or five frames after the effect was loaded
+		//the operator leapt a quarter of a second (the clamp) in one frame,
+		//smeared across it. That frame steps by the host's own frame, which
+		//the vote has just measured; nothing is measured across two clocks.
+		if( clockSettled && lastNow >= 0.0 && ( clockHooks & kClockHookStepAcrossSwitch ) == 0 )
+		{
+			dt            = std::clamp( settledStep, 0.0, kMaxFrameDelta );
+			clockSwitched = true;
+		}
+		else
+			dt = lastNow >= 0.0 && now > lastNow ? std::min( now - lastNow, kMaxFrameDelta ) : 0.0;
+		lastNow = now;
+	}
 	if( ++clockFrames == 60 )
 		diag::info( "host clock at frame 60: raw=" + std::to_string( hostTime ) + " scale=" + std::to_string( clockScale )
 		            + " seconds=" + std::to_string( now ) );
@@ -508,91 +609,85 @@ FFResult Fiche::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 	settings.screenH   = reader::kScreenWidth * height / width;
 	settings.seed      = seedValue;
 
+	//A repeat of the instant that finds the hand's controls changed since the
+	//draw that counted is a control moved on a stopped clock (a paused host,
+	//the demo's Pause): it is drawn again at dt 0, as every draw was before
+	//the guard, so a Manual carriage goes to its controls on the first redraw
+	//and not on the ninth. The clock does not move for it.
+	if( repeated && ( clockHooks & kClockHookRepeatIgnoresControls ) == 0
+	    && ( settings != countedSettings || card != countedCard || flatness != countedFlatness ) )
+	{
+		repeated  = false;
+		repeatRun = 0;
+	}
+	if( !repeated )
+	{
+		countedSettings = settings;
+		countedCard     = card;
+		countedFlatness = flatness;
+	}
+
 	// The beat. Resolume calls SetBeatInfo every frame; a host that never
 	// does gets a 120 BPM clock of the plugin's own, so Sync is never dead.
 	// The cue is placed where the beat fell INSIDE the frame, by the bar
 	// phase interpolated between this frame and the last, so an act starts on
 	// the beat and not on the frame after it.
-	bool cue         = false;
-	double cueOffset = 0.0;
-	if( barPhase != lastBarPhase && lastBarPhase >= 0.0f )
-		hostBeatSeen = true;
-	lastBarPhase = barPhase;
-	const double tempo    = bpm > 1.0f ? static_cast< double >( bpm ) : 120.0;
-	const double phaseNow = hostBeatSeen ? std::clamp( static_cast< double >( barPhase ), 0.0, 1.0 ) : std::fmod( now * tempo / 240.0, 1.0 );
-	if( sync != Sync::Free && lastPhase >= 0.0 && dt > 0.0 )
-	{
-		const double step = ( sync == Sync::Beat ? 1.0 : sync == Sync::TwoBeats ? 2.0 : 4.0 ) / 4.0;
-		double p0 = lastPhase, p1 = phaseNow;
-		if( p1 < p0 )
-			p1 += 1.0;
-		const double boundary = ( std::floor( p0 / step + 1e-9 ) + 1.0 ) * step;
-		if( p1 > p0 && boundary <= p1 )
-		{
-			cue       = true;
-			cueOffset = cueAtFrameStart ? 0.0 : dt * ( boundary - p0 ) / ( p1 - p0 );
-		}
-	}
-	lastPhase = phaseNow;
-
-	hand.Advance( dt, settings, card, bow, jumpPressed, cue, cueOffset );
-	jumpPressed = false;
-
+	//
+	// On a repeat of the instant none of this runs: the hand does not move,
+	// and the screen is drawn from the exposure the instant already has.
 	constexpr int kStates = shaders::kMaxStates;
-	exposure.assign( kStates, hand::State {} );
-	const double window = std::clamp( static_cast< double >( params[ PT_SHUTTER ] ), 0.0, 1.0 ) * dt * shutterScale;
-	for( int k = 0; k < kStates; ++k )
-		exposure[ static_cast< size_t >( k ) ] = hand.At( hand.Time() - window + window * k / ( kStates - 1 ) );
-	if( showHand )
-		for( auto& s : exposure )
+	if( !repeated )
+	{
+		bool cue         = false;
+		double cueOffset = 0.0;
+		if( barPhase != lastBarPhase && lastBarPhase >= 0.0f )
+			hostBeatSeen = true;
+		lastBarPhase = barPhase;
+		const double tempo    = bpm > 1.0f ? static_cast< double >( bpm ) : 120.0;
+		const double phaseNow = hostBeatSeen ? std::clamp( static_cast< double >( barPhase ), 0.0, 1.0 ) : std::fmod( now * tempo / 240.0, 1.0 );
+		//The plugin's own beat runs on `now`, which jumps where the clock hands
+		//over: no beat is found across that jump.
+		if( clockSwitched )
+			lastPhase = -1.0;
+		if( sync != Sync::Free && lastPhase >= 0.0 && dt > 0.0 )
 		{
-			s.x = hand.HandX();
-			s.y = hand.HandY();
+			const double step = ( sync == Sync::Beat ? 1.0 : sync == Sync::TwoBeats ? 2.0 : 4.0 ) / 4.0;
+			double p0 = lastPhase, p1 = phaseNow;
+			if( p1 < p0 )
+				p1 += 1.0;
+			const double boundary = ( std::floor( p0 / step + 1e-9 ) + 1.0 ) * step;
+			if( p1 > p0 && boundary <= p1 )
+			{
+				cue       = true;
+				cueOffset = cueAtFrameStart ? 0.0 : dt * ( boundary - p0 ) / ( p1 - p0 );
+			}
 		}
+		lastPhase = phaseNow;
+
+		hand.Advance( dt, settings, card, bow, jumpPressed, cue, cueOffset );
+		jumpPressed = false;
+
+		exposure.assign( kStates, hand::State {} );
+		const double window = std::clamp( static_cast< double >( params[ PT_SHUTTER ] ), 0.0, 1.0 ) * dt * shutterScale;
+		for( int k = 0; k < kStates; ++k )
+			exposure[ static_cast< size_t >( k ) ] = hand.At( hand.Time() - window + window * k / ( kStates - 1 ) );
+		if( showHand )
+			for( auto& s : exposure )
+			{
+				s.x = hand.HandX();
+				s.y = hand.HandY();
+			}
+	}
 
 	//---------------------------------------------------------------------
-	// 1 and 2. The clip in linear light, and its box mips.
+	// The step-and-repeat camera's clock: a frame every Interval, in
+	// reading order, wrapping round the card. How many it takes now decides
+	// whether the clip is needed at all.
 	//---------------------------------------------------------------------
-	glDisable( GL_BLEND );
-	glBindFramebuffer( GL_FRAMEBUFFER, workFBO );
-	glFramebufferTexture2D( GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, liveTexture, 0 );
-	glViewport( 0, 0, width, height );
-	{
-		ScopedShaderBinding shader( copyShader.GetGLID() );
-		bindUnit( 0, input.Handle );
-		copyShader.Set( "InputTexture", 0 );
-		quad.Draw();
-		unbindTextureUnits( 1 );
-	}
-	{
-		ScopedShaderBinding shader( mipShader.GetGLID() );
-		bindUnit( 0, liveTexture );
-		mipShader.Set( "Source", 0 );
-		mipShader.Set( "Hooks", hooks );
-		for( int level = 1; level <= liveLevels; ++level )
-		{
-			glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, level - 1 );
-			glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, level - 1 );
-			glFramebufferTexture2D( GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, liveTexture, level );
-			glViewport( 0, 0, std::max( 1, width >> level ), std::max( 1, height >> level ) );
-			setInt2( mipShader, "SourceSize", std::max( 1, width >> ( level - 1 ) ), std::max( 1, height >> ( level - 1 ) ) );
-			setInt2( mipShader, "TargetSize", std::max( 1, width >> level ), std::max( 1, height >> level ) );
-			quad.Draw();
-		}
-		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0 );
-		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, liveLevels );
-		unbindTextureUnits( 1 );
-	}
-	glFramebufferTexture2D( GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0 );
-
-	//---------------------------------------------------------------------
-	// 3 and 4. The step-and-repeat camera: a frame every Interval, in
-	// reading order, wrapping round the card.
-	//---------------------------------------------------------------------
+	int due = 0;
 	if( storeLive )
 	{
 		const double interval = IntervalFromParam( params[ PT_INTERVAL ] );
-		int due               = 0;
 		if( exposures == 0 )
 		{
 			// A fresh card's first frame is the clip as it arrives; the
@@ -611,6 +706,55 @@ FFResult Fiche::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 			if( filmClock >= interval )
 				filmClock = std::fmod( filmClock, interval );
 		}
+	}
+
+	//---------------------------------------------------------------------
+	// 1 and 2. The clip in linear light, and its box mips: for the screen,
+	// or on a filmed card for the camera, on the frames it exposes. A filmed
+	// card's screen reads only the store, so between exposures the copy and
+	// its whole mip chain went for nothing: 0.3 ms a frame at 720p, 0.5 at
+	// 4K, on 29 frames of 30 at the default Interval.
+	//---------------------------------------------------------------------
+	if( !storeLive || due > 0 )
+	{
+		glDisable( GL_BLEND );
+		glBindFramebuffer( GL_FRAMEBUFFER, workFBO );
+		glFramebufferTexture2D( GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, liveTexture, 0 );
+		glViewport( 0, 0, width, height );
+		{
+			ScopedShaderBinding shader( copyShader.GetGLID() );
+			bindUnit( 0, input.Handle );
+			copyShader.Set( "InputTexture", 0 );
+			quad.Draw();
+			unbindTextureUnits( 1 );
+		}
+		{
+			ScopedShaderBinding shader( mipShader.GetGLID() );
+			bindUnit( 0, liveTexture );
+			mipShader.Set( "Source", 0 );
+			mipShader.Set( "Hooks", hooks );
+			for( int level = 1; level <= liveLevels; ++level )
+			{
+				glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, level - 1 );
+				glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, level - 1 );
+				glFramebufferTexture2D( GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, liveTexture, level );
+				glViewport( 0, 0, std::max( 1, width >> level ), std::max( 1, height >> level ) );
+				setInt2( mipShader, "SourceSize", std::max( 1, width >> ( level - 1 ) ), std::max( 1, height >> ( level - 1 ) ) );
+				setInt2( mipShader, "TargetSize", std::max( 1, width >> level ), std::max( 1, height >> level ) );
+				quad.Draw();
+			}
+			glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0 );
+			glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, liveLevels );
+			unbindTextureUnits( 1 );
+		}
+		glFramebufferTexture2D( GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0 );
+	}
+
+	//---------------------------------------------------------------------
+	// 3 and 4. The camera's exposures, and each one's mips.
+	//---------------------------------------------------------------------
+	if( storeLive )
+	{
 		for( int i = 0; i < due; ++i )
 		{
 			exposeFrame( exposures % storeLayers );
@@ -737,6 +881,7 @@ FFResult Fiche::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 //---------------------------------------------------------------------------
 FFResult Fiche::DeInitGL()
 {
+	const HostGLState hostState;
 	for( FFGLShader* s : { &copyShader, &mipShader, &filmShader, &mipLayerShader, &screenShader } )
 		s->FreeGLResources();
 	quad.Release();
@@ -815,6 +960,14 @@ FFResult Fiche::SetTextParameter( unsigned int index, const char* value )
 void Fiche::SetClockScaleForTest( double scale )
 {
 	clockScale = scale;
+}
+void Fiche::SetWallClockForTest( double seconds )
+{
+	wallOverride = seconds;
+}
+void Fiche::SetClockHooksForTest( int bits )
+{
+	clockHooks = bits;
 }
 void Fiche::SetHooksForTest( int glslHooks )
 {

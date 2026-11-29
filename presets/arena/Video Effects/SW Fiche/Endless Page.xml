@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<Preset name="Endless Page" uniqueId="MF01" className="SW Fiche">
+  <versionInfo name="Resolume Arena" majorVersion="7" minorVersion="29" microVersion="0" revision="33052"/>
+  <RenderPass name="SW Fiche" type="DryWetEffect" uniqueTypeId="MF01" uniqueId="8530795352053" baseType="DryWetEffect">
+    <Params name="Params">
+    </Params>
+    <RenderPass name="SW Fiche" type="FFGLEffect" uniqueTypeId="MF01" uniqueId="2356823754358" baseType="Effect" dwType="Effect">
+      <Params name="Params">
+        <ParamChoice name="Operator" T="FLOAT" default="0" value="0" storeChoices="0"/>
+        <ParamChoice name="Browse" T="FLOAT" default="3" value="3" storeChoices="0"/>
+        <ParamRange name="Dwell" T="DOUBLE" default="0.34948500990867615" value="0.349">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Sync" T="FLOAT" default="0" value="0" storeChoices="0"/>
+        <ParamRange name="Hand Speed" T="DOUBLE" default="0.48185107111930847" value="0.48185107111930847">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Accuracy" T="DOUBLE" default="0.3954690098762512" value="0.3954690098762512">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Crash Zoom" T="DOUBLE" default="0.6000000238418579" value="0.6000000238418579">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Focus Skill" T="DOUBLE" default="0.3499999940395355" value="0.3499999940395355">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Carriage Play" T="DOUBLE" default="0.5" value="0.5">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Zoom" T="DOUBLE" default="0.685616135597229" value="0.574">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Layout" T="FLOAT" default="0" value="1" storeChoices="0"/>
+        <ParamRange name="Gutter" T="DOUBLE" default="0.2666666805744171" value="0.267">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Film" T="FLOAT" default="1" value="1" storeChoices="0"/>
+        <ParamRange name="Flatness" T="DOUBLE" default="0.6000000238418579" value="0.6000000238418579">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Dust" T="DOUBLE" default="0.30000001192092896" value="0.3">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Scratches" T="DOUBLE" default="0.30000001192092896" value="0.3">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Aperture" T="DOUBLE" default="0.16180893778800964" value="0.16180893778800964">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Parfocal" T="DOUBLE" default="0.5" value="0.5">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Shutter" T="DOUBLE" default="0.5" value="0.5">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Hotspot" T="DOUBLE" default="0.5" value="0.5">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Lamp" T="DOUBLE" default="0.5550621747970581" value="0.5550621747970581">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Screen Grain" T="DOUBLE" default="0.30000001192092896" value="0.30000001192092896">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Room Light" T="DOUBLE" default="0.10000000149011612" value="0.10000000149011612">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+      </Params>
+      <FFGLPlugin name="FFGLPlugin" uniqueId="MF01"/>
+    </RenderPass>
+  </RenderPass>
+</Preset>

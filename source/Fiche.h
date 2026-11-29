@@ -55,6 +55,27 @@ public:
 	/// The offline harness DECLARES its clock unit rather than leaving the
 	/// vote to infer one from a synthetic clock.
 	void SetClockScaleForTest( double scale );
+	/// The fallback clock, seconds, in place of the steady clock (negative:
+	/// the real one), so a check can drive the unit vote and the hand-over to
+	/// the host's clock deterministically.
+	void SetWallClockForTest( double seconds );
+	/// Negative-control hooks for the clock: kClockHookNoRepeatGuard counts
+	/// every draw as a new instant; kClockHookStepAcrossSwitch takes the
+	/// hand-over frame's step from one clock to the other;
+	/// kClockHookRepeatIgnoresControls keeps a repeat a repeat when the hand's
+	/// controls have moved. 0 when shipped.
+	enum ClockHook : int
+	{
+		kClockHookNoRepeatGuard         = 1 << 0,
+		kClockHookStepAcrossSwitch      = 1 << 1,
+		kClockHookRepeatIgnoresControls = 1 << 2
+	};
+	void SetClockHooksForTest( int bits );
+	/// The unit the vote settled on: 0 until it has, then 1 or 0.001.
+	double ClockScaleForTest() const
+	{
+		return clockScale;
+	}
 	/// Negative-control hooks: `shaders::Hook` bits for the GLSL, the hand's
 	/// own (`hand::HandHook`), and two of the plugin's.
 	void SetHooksForTest( int glslHooks );
@@ -119,6 +140,9 @@ public:
 private:
 	/// The host's clock in seconds, whatever unit it arrived in.
 	double nowSeconds();
+	/// The same instant drawn again (Resolume's preview, output, thumbnail):
+	/// nothing may advance on it.
+	bool repeatDraw();
 
 	bool ensureLive( int width, int height );
 	void releaseLive();
@@ -178,9 +202,24 @@ private:
 	int millisVotes     = 0;
 	double lastNow      = -1.0;
 	int clockFrames     = 0;
+	/// The vote settled on this draw, and the host's own step on it, seconds:
+	/// the frame of the hand-over steps by that, never across the two clocks.
+	bool clockSettled   = false;
+	double settledStep  = 0.0;
+	double wallOverride = -1.0;
+	/// The repeat guard: the host's raw time at the last draw that counted,
+	/// and how many draws in a row have repeated it.
+	double lastDrawHostTime = -1.0;
+	int repeatRun           = 0;
+	/// What the hand was given at that draw: a repeat that finds any of it
+	/// changed is drawn again at dt 0 (a control moved on a stopped clock).
+	fiche::hand::Settings countedSettings;
+	fiche::reader::Card countedCard;
+	double countedFlatness = -1.0;
 
 	//--- test hooks ------------------------------------------------------------
 	int hooks              = 0;
+	int clockHooks         = 0;
 	bool showHand          = false;
 	double shutterScale    = 1.0;
 	bool resizeKeepsStore  = false;

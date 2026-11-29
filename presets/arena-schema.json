@@ -1,0 +1,263 @@
+{
+  "SW Fiche": {
+    "uid": "MF01",
+    "kind": "effect",
+    "harvested_from": "Arena 7.29.0",
+    "params": [
+      {
+        "name": "Opacity",
+        "type": "kept"
+      },
+      {
+        "name": "Operator",
+        "type": "choice",
+        "options": [
+          "Auto",
+          "Manual"
+        ],
+        "default": "Auto",
+        "values": [
+          0.0,
+          1.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Browse",
+        "type": "choice",
+        "options": [
+          "Reading",
+          "Skimming",
+          "Searching",
+          "Mixed"
+        ],
+        "default": "Mixed",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0
+        ],
+        "default_value": 3.0
+      },
+      {
+        "name": "Dwell",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.34948500990867615
+      },
+      {
+        "name": "Sync",
+        "type": "choice",
+        "options": [
+          "Free",
+          "Beat",
+          "2 Beats",
+          "Bar"
+        ],
+        "default": "Free",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Hand Speed",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.48185107111930847
+      },
+      {
+        "name": "Accuracy",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.3954690098762512
+      },
+      {
+        "name": "Crash Zoom",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.6000000238418579
+      },
+      {
+        "name": "Focus Skill",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.3499999940395355
+      },
+      {
+        "name": "Carriage Play",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Zoom",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.685616135597229
+      },
+      {
+        "name": "Position X",
+        "type": "kept"
+      },
+      {
+        "name": "Position Y",
+        "type": "kept"
+      },
+      {
+        "name": "Focus",
+        "type": "kept"
+      },
+      {
+        "name": "Layout",
+        "type": "choice",
+        "options": [
+          "Card",
+          "Endless"
+        ],
+        "default": "Card",
+        "values": [
+          0.0,
+          1.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Columns",
+        "type": "kept"
+      },
+      {
+        "name": "Rows",
+        "type": "kept"
+      },
+      {
+        "name": "Gutter",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.2666666805744171
+      },
+      {
+        "name": "Content",
+        "type": "kept"
+      },
+      {
+        "name": "Interval",
+        "type": "kept"
+      },
+      {
+        "name": "Film",
+        "type": "choice",
+        "options": [
+          "Ideal",
+          "Silver",
+          "Silver Negative",
+          "Diazo Blue",
+          "Diazo Black",
+          "Vesicular",
+          "Colour"
+        ],
+        "default": "Silver",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ],
+        "default_value": 1.0
+      },
+      {
+        "name": "Flatness",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.6000000238418579
+      },
+      {
+        "name": "Dust",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.30000001192092896
+      },
+      {
+        "name": "Scratches",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.30000001192092896
+      },
+      {
+        "name": "Aperture",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.16180893778800964
+      },
+      {
+        "name": "Parfocal",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Shutter",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Hotspot",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Lamp",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5550621747970581
+      },
+      {
+        "name": "Screen Grain",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.30000001192092896
+      },
+      {
+        "name": "Room Light",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.10000000149011612
+      },
+      {
+        "name": "Seed",
+        "type": "kept"
+      },
+      {
+        "name": "Mix",
+        "type": "kept"
+      }
+    ]
+  }
+}

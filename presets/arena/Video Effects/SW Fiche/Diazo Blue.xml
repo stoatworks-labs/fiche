@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<Preset name="Diazo Blue" uniqueId="MF01" className="SW Fiche">
+  <versionInfo name="Resolume Arena" majorVersion="7" minorVersion="29" microVersion="0" revision="33052"/>
+  <RenderPass name="SW Fiche" type="DryWetEffect" uniqueTypeId="MF01" uniqueId="9520703464305" baseType="DryWetEffect">
+    <Params name="Params">
+    </Params>
+    <RenderPass name="SW Fiche" type="FFGLEffect" uniqueTypeId="MF01" uniqueId="5322758265938" baseType="Effect" dwType="Effect">
+      <Params name="Params">
+        <ParamRange name="Gutter" T="DOUBLE" default="0.2666666805744171" value="0.2666666805744171">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Film" T="FLOAT" default="1" value="3" storeChoices="0"/>
+        <ParamRange name="Flatness" T="DOUBLE" default="0.6000000238418579" value="0.3">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Dust" T="DOUBLE" default="0.30000001192092896" value="0.15">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Scratches" T="DOUBLE" default="0.30000001192092896" value="0.1">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Hotspot" T="DOUBLE" default="0.5" value="0.3">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Lamp" T="DOUBLE" default="0.5550621747970581" value="1">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Screen Grain" T="DOUBLE" default="0.30000001192092896" value="0.2">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Room Light" T="DOUBLE" default="0.10000000149011612" value="0.05">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+      </Params>
+      <FFGLPlugin name="FFGLPlugin" uniqueId="MF01"/>
+    </RenderPass>
+  </RenderPass>
+</Preset>

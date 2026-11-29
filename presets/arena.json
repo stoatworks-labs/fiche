@@ -1,0 +1,150 @@
+{
+  "SW Fiche": {
+    "kind": "effect",
+    "uid": "MF01",
+    "keep": [
+      "Position X",
+      "Position Y",
+      "Focus",
+      "Seed",
+      "Columns",
+      "Rows",
+      "Content",
+      "Interval",
+      "Mix",
+      "Opacity"
+    ],
+    "presets": [
+      {
+        "name": "Library Rush",
+        "leave": [
+          "Zoom",
+          "Layout"
+        ],
+        "params": {
+          "Operator": "Auto",
+          "Browse": "Skimming",
+          "Sync": "Free",
+          "Dwell": 0.239,
+          "Hand Speed": 0.759,
+          "Accuracy": 0.228,
+          "Crash Zoom": 0.85,
+          "Focus Skill": 0.2,
+          "Carriage Play": 0.75,
+          "Shutter": 0.8
+        }
+      },
+      {
+        "name": "Archive Negative",
+        "leave": [
+          "Zoom",
+          "Layout"
+        ],
+        "params": {
+          "Operator": "Auto",
+          "Browse": "Reading",
+          "Film": "Silver Negative",
+          "Dwell": 0.588,
+          "Hand Speed": 0.346,
+          "Accuracy": 0.395,
+          "Crash Zoom": 0.3,
+          "Focus Skill": 0.5,
+          "Carriage Play": 0.5,
+          "Flatness": 0.9,
+          "Dust": 0.7,
+          "Scratches": 0.7,
+          "Lamp": 0.222,
+          "Hotspot": 0.75,
+          "Screen Grain": 0.5,
+          "Room Light": 0.15
+        }
+      },
+      {
+        "name": "Diazo Blue",
+        "leave": [
+          "Operator",
+          "Browse",
+          "Dwell",
+          "Sync",
+          "Hand Speed",
+          "Accuracy",
+          "Crash Zoom",
+          "Focus Skill",
+          "Carriage Play",
+          "Zoom",
+          "Aperture",
+          "Parfocal",
+          "Shutter",
+          "Layout"
+        ],
+        "params": {
+          "Film": "Diazo Blue",
+          "Flatness": 0.3,
+          "Dust": 0.15,
+          "Scratches": 0.1,
+          "Lamp": 1.0,
+          "Hotspot": 0.3,
+          "Screen Grain": 0.2,
+          "Room Light": 0.05
+        }
+      },
+      {
+        "name": "Careful Reader",
+        "leave": [
+          "Layout"
+        ],
+        "params": {
+          "Operator": "Auto",
+          "Browse": "Reading",
+          "Sync": "Bar",
+          "Dwell": 0.651,
+          "Hand Speed": 0.241,
+          "Accuracy": 0.785,
+          "Crash Zoom": 0.0,
+          "Focus Skill": 0.9,
+          "Carriage Play": 0.2,
+          "Zoom": 0.747,
+          "Aperture": 0.495,
+          "Parfocal": 0.15,
+          "Shutter": 0.3
+        }
+      },
+      {
+        "name": "Crash-Zoom Search",
+        "leave": [
+          "Layout"
+        ],
+        "params": {
+          "Operator": "Auto",
+          "Browse": "Searching",
+          "Sync": "Beat",
+          "Dwell": 0.151,
+          "Hand Speed": 0.864,
+          "Accuracy": 0.159,
+          "Crash Zoom": 1.0,
+          "Focus Skill": 0.1,
+          "Carriage Play": 1.0,
+          "Zoom": 0.827,
+          "Aperture": 0.0,
+          "Parfocal": 1.0,
+          "Shutter": 1.0
+        }
+      },
+      {
+        "name": "Endless Page",
+        "params": {
+          "Layout": "Endless",
+          "Operator": "Auto",
+          "Browse": "Mixed",
+          "Sync": "Free",
+          "Film": "Silver",
+          "Dwell": 0.349,
+          "Zoom": 0.574,
+          "Gutter": 0.267,
+          "Dust": 0.3,
+          "Scratches": 0.3
+        }
+      }
+    ]
+  }
+}

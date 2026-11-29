@@ -50,6 +50,8 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <dirent.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
 
@@ -65,6 +67,10 @@ using Bytes  = std::vector< unsigned char >;
 //---------------------------------------------------------------------------
 int g_failures = 0;
 int g_checks   = 0;
+
+/// --repeat N: every instant drawn N times at the same host time, as Resolume
+/// draws one for its preview, its output and a thumbnail.
+int g_repeat = 1;
 
 std::string fmt( const char* format, ... )
 {
@@ -431,7 +437,11 @@ struct Rig
 	int frame          = 0;
 	double fps         = 60.0;
 	double bpm         = 0.0;///< 0: no beat sent
+	int repeat         = g_repeat;///< draws of each instant, at one host time
+	bool declareUnit   = true;    ///< tell the plugin the clock is in seconds
 	std::function< void( int ) > beforeFrame;
+	/// After every draw: the instant, and which draw of it (0 first).
+	std::function< void( int, int ) > afterDraw;
 
 	ProcessOpenGLStruct process    = {};
 	FFGLTextureStruct inputStruct  = {};
@@ -486,7 +496,8 @@ struct Rig
 			std::fprintf( stderr, "InitGL failed -- see ~/Library/Logs/fiche for which shader\n" );
 			return false;
 		}
-		plugin.SetClockScaleForTest( 1.0 );
+		if( declareUnit )
+			plugin.SetClockScaleForTest( 1.0 );
 		return attach( w, h, picture );
 	}
 
@@ -523,15 +534,20 @@ struct Rig
 			plugin.SetTime( Seconds( frame ) );
 			if( bpm > 0.0 )
 				plugin.SetBeatInfo( static_cast< float >( bpm ), static_cast< float >( std::fmod( Seconds( frame ) * bpm / 240.0, 1.0 ) ) );
-			++frame;
-			glBindFramebuffer( GL_FRAMEBUFFER, outputFBO );
-			glViewport( 0, 0, width, height );
-			glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
-			glClear( GL_COLOR_BUFFER_BIT );
-			if( plugin.ProcessOpenGL( &process ) != FF_SUCCESS )
+			const int instant = frame++;
+			for( int draw = 0; draw < std::max( 1, repeat ); ++draw )
 			{
-				std::fprintf( stderr, "ProcessOpenGL failed\n" );
-				return false;
+				glBindFramebuffer( GL_FRAMEBUFFER, outputFBO );
+				glViewport( 0, 0, width, height );
+				glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
+				glClear( GL_COLOR_BUFFER_BIT );
+				if( plugin.ProcessOpenGL( &process ) != FF_SUCCESS )
+				{
+					std::fprintf( stderr, "ProcessOpenGL failed\n" );
+					return false;
+				}
+				if( afterDraw )
+					afterDraw( instant, draw );
 			}
 		}
 		return true;
@@ -876,6 +892,7 @@ struct Perturb
 	bool resizeKeeps  = false;///< the store survives a reallocation
 	bool cuesRamp     = false;///< --cues: every control ramps
 	bool cueEarly     = false;///< a beat starts an act at the start of its frame
+	int clockHooks    = 0;    ///< Fiche::ClockHook bits
 };
 
 using CheckFn = int ( * )( const Perturb& );
@@ -918,6 +935,7 @@ bool startRig( Rig& rig, const Raster& raster, const Floats& picture, const Pert
 	rig.plugin.SetShutterScaleForTest( perturb.shutter );
 	rig.plugin.SetResizeKeepsStoreForTest( perturb.resizeKeeps );
 	rig.plugin.SetCueAtFrameStartForTest( perturb.cueEarly );
+	rig.plugin.SetClockHooksForTest( perturb.clockHooks );
 	quiet( rig );
 	return true;
 }
@@ -2800,6 +2818,596 @@ int runState( const Perturb& )
 }
 
 //===========================================================================
+// --instant: Resolume draws each instant two or more times (its preview, its
+// output, its thumbnails) with SetTime repeating the same time. Every draw of
+// an instant must be the picture one draw makes: nothing may step per call.
+//===========================================================================
+int runInstant( const Perturb& perturb )
+{
+	std::printf( "\n=== instant: every draw of an instant drawn three times is, to the bit, the picture of the instant drawn once; a "
+	             "control moved on a stopped clock redraws it at once\n" );
+	struct Case
+	{
+		const char* what;
+		int frames;
+		std::function< void( Rig& ) > set;
+	};
+	const Case cases[] = {
+		{ "Auto at the defaults", 90, []( Rig& ) {} },
+		{ "Manual, a loose carriage, Position X swept, Shutter 1", 60,
+		  []( Rig& r ) {
+			  r.Set( PT_OPERATOR, static_cast< float >( Operator::Manual ) );
+			  r.Set( PT_CARRIAGE_PLAY, 1.0f );
+			  r.Set( PT_SHUTTER, 1.0f );
+			  r.beforeFrame = [ &r ]( int f ) { r.Set( PT_POSITION_X, static_cast< float >( 0.3 + 0.004 * f ) ); };
+		  } },
+		{ "Filmed, a frame every 0.05 s", 60,
+		  []( Rig& r ) {
+			  r.Set( PT_CONTENT, static_cast< float >( Content::Filmed ) );
+			  r.Set( PT_INTERVAL, 0.0f );
+		  } },
+	};
+	for( const Raster& raster : kRasters )
+		for( const Case& c : cases )
+		{
+			Rig once, thrice;
+			once.repeat   = 1;
+			thrice.repeat = 3;
+			if( !once.Init( raster.w, raster.h ) || !thrice.Init( raster.w, raster.h ) )
+				return 1;
+			for( Rig* r : { &once, &thrice } )
+			{
+				r->plugin.SetClockHooksForTest( perturb.clockHooks );
+				c.set( *r );
+			}
+			Floats reference, previous;
+			int differ = 0, draws = 0, worst = 0, moved = 0;
+			bool bad   = false;
+			thrice.afterDraw = [ & ]( int, int ) {
+				const Floats got = thrice.Output();
+				if( got == reference )
+					return;
+				bad = true;
+				++draws;
+				for( size_t i = 0; i < got.size(); ++i )
+					worst = std::max( worst, std::abs( byteOf( got[ i ] ) - byteOf( reference[ i ] ) ) );
+			};
+			for( int f = 0; f < c.frames; ++f )
+			{
+				if( !once.Render( 1 ) )
+					return 1;
+				previous.swap( reference );
+				reference = once.Output();
+				moved += !previous.empty() && previous != reference;
+				bad = false;
+				if( !thrice.Render( 1 ) )
+					return 1;
+				differ += bad;
+			}
+			// The comparison must be able to see a picture change at all.
+			Check( differ == 0 && moved > 0,
+			       fmt( "%dx%d, %s: %d of %d instants have a draw that is not the single draw's picture (%d of %d draws, worst %d "
+			            "levels); the picture moved on %d instants",
+			            raster.w, raster.h, c.what, differ, c.frames, draws, 3 * c.frames, worst, moved ) );
+		}
+
+	// A stopped clock (a paused host; the demo's Pause) with a control moved
+	// between its redraws: the redraw is the instant at dt 0, as every draw
+	// was before the guard, from the first redraw on -- not the paused frame
+	// again until the guard gives up on the ninth. The reference is the same
+	// rig with no guard, which draws every call at dt 0.
+	constexpr int kPlayed = 30, kPaused = 12;
+	for( const Raster& raster : kRasters )
+	{
+		Rig guarded, plain;
+		guarded.repeat = plain.repeat = 1;
+		if( !guarded.Init( raster.w, raster.h ) || !plain.Init( raster.w, raster.h ) )
+			return 1;
+		guarded.plugin.SetClockHooksForTest( perturb.clockHooks );
+		plain.plugin.SetClockHooksForTest( Fiche::kClockHookNoRepeatGuard );
+		for( Rig* r : { &guarded, &plain } )
+		{
+			r->Set( PT_OPERATOR, static_cast< float >( Operator::Manual ) );
+			r->Set( PT_CARRIAGE_PLAY, 1.0f );
+			r->Set( PT_SHUTTER, 1.0f );
+			r->beforeFrame = [ r ]( int f ) { r->Set( PT_POSITION_X, static_cast< float >( 0.3 + 0.004 * f ) ); };
+			if( !r->Render( kPlayed ) )
+				return 1;
+			r->beforeFrame = nullptr;
+		}
+		Floats previous = guarded.Output();
+		int wrong = 0, followed = 0;
+		for( int k = 0; k < kPaused; ++k )
+		{
+			for( Rig* r : { &guarded, &plain } )
+			{
+				r->Set( PT_POSITION_X, static_cast< float >( 0.6 + 0.02 * k ) );
+				r->frame = kPlayed - 1;
+				if( !r->Render( 1 ) )
+					return 1;
+			}
+			const Floats got = guarded.Output();
+			wrong += got != plain.Output();
+			followed += got != previous;
+			previous = got;
+		}
+		Check( wrong == 0 && followed == kPaused,
+		       fmt( "%dx%d, Manual, paused after %d frames, Position X moved before each of %d redraws: %d redraws are not the "
+		            "instant at dt 0; the picture followed the control on %d",
+		            raster.w, raster.h, kPlayed, kPaused, wrong, followed ) );
+	}
+	return Verdict();
+}
+
+//===========================================================================
+// --clock: the host's clock as Resolume sends it -- undeclared, milliseconds,
+// a day from its origin -- and as a host in seconds sends it, each drawn once
+// and three times an instant. The unit is voted; the hand steps one host frame
+// on every new instant, the frame of the hand-over from the wall clock to the
+// host's included, and not at all on a repeat.
+//===========================================================================
+int runClock( const Perturb& perturb )
+{
+	std::printf( "\n=== clock: an undeclared host clock (Resolume's milliseconds, or seconds), once and thrice an instant: the "
+	             "hand steps one host frame on every instant, across the hand-over to the host's clock too, and never on a repeat\n" );
+	struct Host
+	{
+		const char* what;
+		double origin, perSecond, scale;
+	};
+	const Host hosts[] = {
+		{ "milliseconds from 88,113,550 (Arena 7.29 on a Mac)", 88113550.0, 1000.0, 0.001 },
+		{ "seconds from 1000", 1000.0, 1.0, 1.0 },
+	};
+	constexpr int kInstants = 40;
+	const Raster raster     = kRasters.back();
+	for( const Host& host : hosts )
+		for( const int draws : { 1, 3 } )
+		{
+			Rig rig;
+			rig.declareUnit = false;
+			if( !rig.Init( raster.w, raster.h ) )
+				return 1;
+			rig.plugin.SetClockHooksForTest( perturb.clockHooks );
+			int offSchedule = 0, movedOnRepeat = 0, settledAt = -1;
+			double worst = 0.0, lastFirst = 0.0;
+			for( int k = 0; k < kInstants; ++k )
+			{
+				rig.plugin.SetTime( host.origin + host.perSecond * k / 60.0 );
+				double first = 0.0;
+				for( int d = 0; d < draws; ++d )
+				{
+					// The repeats a millisecond apart on the wall, within the frame.
+					rig.plugin.SetWallClockForTest( 5.0 + k / 60.0 + 0.001 * d );
+					glBindFramebuffer( GL_FRAMEBUFFER, rig.outputFBO );
+					glViewport( 0, 0, rig.width, rig.height );
+					if( rig.plugin.ProcessOpenGL( &rig.process ) != FF_SUCCESS )
+						return 1;
+					const double t = rig.plugin.HandForTest().Time();
+					if( d == 0 )
+						first = t;
+					else if( t != first )
+						++movedOnRepeat;
+				}
+				if( k > 0 )
+				{
+					const double off = std::fabs( ( first - lastFirst ) - 1.0 / 60.0 );
+					worst            = std::max( worst, off );
+					offSchedule += off > 1e-6;
+				}
+				lastFirst = first;
+				if( settledAt < 0 && rig.plugin.ClockScaleForTest() != 0.0 )
+					settledAt = k;
+			}
+			const double scale = rig.plugin.ClockScaleForTest();
+			Check( scale == host.scale && settledAt >= 1 && settledAt <= 8 && offSchedule == 0 && movedOnRepeat == 0,
+			       fmt( "%s, %d draw%s an instant: unit %g settled at instant %d; %d of %d steps not one host frame (worst "
+			            "off by %.4f s); %d repeat draws moved the hand",
+			            host.what, draws, draws == 1 ? "" : "s", scale, settledAt, offSchedule, kInstants - 1, worst, movedOnRepeat ) );
+		}
+	return Verdict();
+}
+
+//===========================================================================
+// --glstate: a host with its own state bound -- program, vertex array, array
+// buffer, pixel buffers, read and draw framebuffers, textures on eight units,
+// an odd active unit, pixel-store settings, blending, depth, culling, a
+// scissor, a colour mask, a clear colour (and, in one case, a GL error it
+// left pending) --
+// gets all of it back from InitGL, ProcessOpenGL and DeInitGL, and none of it
+// reaches the picture.
+//===========================================================================
+struct GLSnapshot
+{
+	static constexpr int kUnits = 8;
+	GLint viewport[ 4 ];
+	GLfloat clear[ 4 ];
+	GLboolean blend, depth, scissor, cull, mask[ 4 ];
+	GLint src, dst, srcA, dstA, program, vao, arrayBuffer, packBuffer, unpackBuffer, drawFBO, readFBO;
+	GLint packAlign, packRow, unpackAlign, unpackRow, active;
+	GLint tex2D[ kUnits ], texArray[ kUnits ];
+
+	static GLSnapshot Take()
+	{
+		GLSnapshot s {};
+		glGetIntegerv( GL_VIEWPORT, s.viewport );
+		glGetFloatv( GL_COLOR_CLEAR_VALUE, s.clear );
+		s.blend   = glIsEnabled( GL_BLEND );
+		s.depth   = glIsEnabled( GL_DEPTH_TEST );
+		s.scissor = glIsEnabled( GL_SCISSOR_TEST );
+		s.cull    = glIsEnabled( GL_CULL_FACE );
+		glGetBooleanv( GL_COLOR_WRITEMASK, s.mask );
+		glGetIntegerv( GL_BLEND_SRC_RGB, &s.src );
+		glGetIntegerv( GL_BLEND_DST_RGB, &s.dst );
+		glGetIntegerv( GL_BLEND_SRC_ALPHA, &s.srcA );
+		glGetIntegerv( GL_BLEND_DST_ALPHA, &s.dstA );
+		glGetIntegerv( GL_CURRENT_PROGRAM, &s.program );
+		glGetIntegerv( GL_VERTEX_ARRAY_BINDING, &s.vao );
+		glGetIntegerv( GL_ARRAY_BUFFER_BINDING, &s.arrayBuffer );
+		glGetIntegerv( GL_PIXEL_PACK_BUFFER_BINDING, &s.packBuffer );
+		glGetIntegerv( GL_PIXEL_UNPACK_BUFFER_BINDING, &s.unpackBuffer );
+		glGetIntegerv( GL_DRAW_FRAMEBUFFER_BINDING, &s.drawFBO );
+		glGetIntegerv( GL_READ_FRAMEBUFFER_BINDING, &s.readFBO );
+		glGetIntegerv( GL_PACK_ALIGNMENT, &s.packAlign );
+		glGetIntegerv( GL_PACK_ROW_LENGTH, &s.packRow );
+		glGetIntegerv( GL_UNPACK_ALIGNMENT, &s.unpackAlign );
+		glGetIntegerv( GL_UNPACK_ROW_LENGTH, &s.unpackRow );
+		glGetIntegerv( GL_ACTIVE_TEXTURE, &s.active );
+		for( int u = 0; u < kUnits; ++u )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
+			glGetIntegerv( GL_TEXTURE_BINDING_2D, &s.tex2D[ u ] );
+			glGetIntegerv( GL_TEXTURE_BINDING_2D_ARRAY, &s.texArray[ u ] );
+		}
+		glActiveTexture( static_cast< GLenum >( s.active ) );
+		return s;
+	}
+
+	/// The names of what differs, space-separated.
+	std::string Diff( const GLSnapshot& o ) const
+	{
+		std::string out;
+		auto item = [ &out ]( bool same, const char* name ) {
+			if( !same )
+				out += std::string( " " ) + name;
+		};
+		item( std::equal( viewport, viewport + 4, o.viewport ), "viewport" );
+		item( std::equal( clear, clear + 4, o.clear ), "clear-colour" );
+		item( blend == o.blend && src == o.src && dst == o.dst && srcA == o.srcA && dstA == o.dstA, "blend" );
+		item( depth == o.depth, "depth-test" );
+		item( scissor == o.scissor, "scissor" );
+		item( cull == o.cull, "cull-face" );
+		item( std::equal( mask, mask + 4, o.mask ), "colour-mask" );
+		item( program == o.program, "program" );
+		item( vao == o.vao, "vertex-array" );
+		item( arrayBuffer == o.arrayBuffer, "array-buffer" );
+		item( packBuffer == o.packBuffer, "pack-buffer" );
+		item( unpackBuffer == o.unpackBuffer, "unpack-buffer" );
+		item( drawFBO == o.drawFBO, "draw-framebuffer" );
+		item( readFBO == o.readFBO, "read-framebuffer" );
+		item( packAlign == o.packAlign && packRow == o.packRow, "pack-store" );
+		item( unpackAlign == o.unpackAlign && unpackRow == o.unpackRow, "unpack-store" );
+		item( active == o.active, "active-unit" );
+		for( int u = 0; u < kUnits; ++u )
+		{
+			if( tex2D[ u ] != o.tex2D[ u ] )
+				out += fmt( " unit-%d-2D", u );
+			if( texArray[ u ] != o.texArray[ u ] )
+				out += fmt( " unit-%d-array", u );
+		}
+		return out;
+	}
+};
+
+struct DirtyHost
+{
+	GLuint program = 0, vao = 0, vbo = 0, pack = 0, unpack = 0, readFBO = 0, readTexture = 0;
+	GLuint tex2D[ GLSnapshot::kUnits ] = {}, texArray[ GLSnapshot::kUnits ] = {};
+
+	DirtyHost()
+	{
+		const char* vs = "#version 410 core\nlayout( location = 0 ) in vec4 p;\nvoid main() { gl_Position = p; }\n";
+		const char* fs = "#version 410 core\nout vec4 c;\nvoid main() { c = vec4( 1.0 ); }\n";
+		const GLuint v = glCreateShader( GL_VERTEX_SHADER ), f = glCreateShader( GL_FRAGMENT_SHADER );
+		glShaderSource( v, 1, &vs, nullptr );
+		glShaderSource( f, 1, &fs, nullptr );
+		glCompileShader( v );
+		glCompileShader( f );
+		program = glCreateProgram();
+		glAttachShader( program, v );
+		glAttachShader( program, f );
+		glLinkProgram( program );
+		glDeleteShader( v );
+		glDeleteShader( f );
+		glGenVertexArrays( 1, &vao );
+		glGenBuffers( 1, &vbo );
+		glGenBuffers( 1, &pack );
+		glGenBuffers( 1, &unpack );
+		glBindBuffer( GL_PIXEL_PACK_BUFFER, pack );
+		glBufferData( GL_PIXEL_PACK_BUFFER, 64, nullptr, GL_STREAM_READ );
+		glBindBuffer( GL_PIXEL_PACK_BUFFER, 0 );
+		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, unpack );
+		glBufferData( GL_PIXEL_UNPACK_BUFFER, 64, nullptr, GL_STREAM_DRAW );
+		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, 0 );
+		readTexture = makeTexture( 16, 16, nullptr );
+		glGenFramebuffers( 1, &readFBO );
+		glBindFramebuffer( GL_FRAMEBUFFER, readFBO );
+		glFramebufferTexture2D( GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, readTexture, 0 );
+		glBindFramebuffer( GL_FRAMEBUFFER, 0 );
+		const float texel[ 4 ] = { 0.5f, 0.5f, 0.5f, 1.0f };
+		for( int u = 0; u < GLSnapshot::kUnits; ++u )
+		{
+			tex2D[ u ] = makeTexture( 1, 1, texel );
+			glGenTextures( 1, &texArray[ u ] );
+			glBindTexture( GL_TEXTURE_2D_ARRAY, texArray[ u ] );
+			glTexImage3D( GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 1, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr );
+			glBindTexture( GL_TEXTURE_2D_ARRAY, 0 );
+		}
+		while( glGetError() != GL_NO_ERROR )
+		{
+		}
+	}
+	~DirtyHost()
+	{
+		Clean( 0, 0, 0 );
+		glDeleteProgram( program );
+		glDeleteVertexArrays( 1, &vao );
+		for( GLuint* b : { &vbo, &pack, &unpack } )
+			glDeleteBuffers( 1, b );
+		glDeleteFramebuffers( 1, &readFBO );
+		glDeleteTextures( 1, &readTexture );
+		glDeleteTextures( GLSnapshot::kUnits, tex2D );
+		glDeleteTextures( GLSnapshot::kUnits, texArray );
+	}
+
+	/// Everything a host might have bound or left on, drawing into `draw`.
+	void Dirty( GLuint draw, int w, int h, bool pendingError ) const
+	{
+		glBindFramebuffer( GL_DRAW_FRAMEBUFFER, draw );
+		glBindFramebuffer( GL_READ_FRAMEBUFFER, readFBO );
+		glViewport( 0, 0, w, h );
+		glUseProgram( program );
+		glBindVertexArray( vao );
+		glBindBuffer( GL_ARRAY_BUFFER, vbo );
+		glBindBuffer( GL_PIXEL_PACK_BUFFER, pack );
+		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, unpack );
+		glPixelStorei( GL_PACK_ALIGNMENT, 2 );
+		glPixelStorei( GL_PACK_ROW_LENGTH, 3 );
+		glPixelStorei( GL_UNPACK_ALIGNMENT, 8 );
+		glPixelStorei( GL_UNPACK_ROW_LENGTH, 3 );
+		for( int u = 0; u < GLSnapshot::kUnits; ++u )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
+			glBindTexture( GL_TEXTURE_2D, tex2D[ u ] );
+			glBindTexture( GL_TEXTURE_2D_ARRAY, texArray[ u ] );
+		}
+		glActiveTexture( GL_TEXTURE3 );
+		glEnable( GL_BLEND );
+		glBlendFuncSeparate( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ZERO );
+		glEnable( GL_DEPTH_TEST );
+		glEnable( GL_CULL_FACE );
+		glEnable( GL_SCISSOR_TEST );
+		glScissor( 0, 0, std::max( 1, w / 3 ), std::max( 1, h / 3 ) );
+		glColorMask( GL_TRUE, GL_FALSE, GL_TRUE, GL_TRUE );
+		glClearColor( 0.2f, 0.3f, 0.4f, 0.5f );
+		// An error the host never collected: glEnable of no capability.
+		if( pendingError )
+			glEnable( 0xDEAD );
+	}
+
+	/// A host's default state, drawing into `draw`.
+	static void Clean( GLuint draw, int w, int h )
+	{
+		while( glGetError() != GL_NO_ERROR )
+		{
+		}
+		glBindFramebuffer( GL_FRAMEBUFFER, draw );
+		if( w > 0 )
+			glViewport( 0, 0, w, h );
+		glUseProgram( 0 );
+		glBindVertexArray( 0 );
+		glBindBuffer( GL_ARRAY_BUFFER, 0 );
+		glBindBuffer( GL_PIXEL_PACK_BUFFER, 0 );
+		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, 0 );
+		glPixelStorei( GL_PACK_ALIGNMENT, 4 );
+		glPixelStorei( GL_PACK_ROW_LENGTH, 0 );
+		glPixelStorei( GL_UNPACK_ALIGNMENT, 4 );
+		glPixelStorei( GL_UNPACK_ROW_LENGTH, 0 );
+		for( int u = GLSnapshot::kUnits - 1; u >= 0; --u )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
+			glBindTexture( GL_TEXTURE_2D, 0 );
+			glBindTexture( GL_TEXTURE_2D_ARRAY, 0 );
+		}
+		glDisable( GL_BLEND );
+		glBlendFuncSeparate( GL_ONE, GL_ZERO, GL_ONE, GL_ZERO );
+		glDisable( GL_DEPTH_TEST );
+		glDisable( GL_CULL_FACE );
+		glDisable( GL_SCISSOR_TEST );
+		glColorMask( GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE );
+		glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
+	}
+};
+
+int runGlState( const Perturb& )
+{
+	std::printf( "\n=== glstate: a host with its own GL state bound gets it all back from InitGL, ProcessOpenGL and DeInitGL, and "
+	             "none of it reaches the picture\n" );
+	struct Case
+	{
+		const char* what;
+		Content content;
+		bool pendingError;
+	};
+	const Case cases[] = { { "Live", Content::Live, false },
+		                   { "Filmed, a frame every 0.05 s", Content::Filmed, false },
+		                   { "Live, with a GL error the host left pending", Content::Live, true } };
+	constexpr int kFrames = 3;
+	//What the host's state does to a picture is whole 8-bit levels (a channel
+	//masked off, a sheared upload). Apple's software renderer is not bit-
+	//reproducible between two instances in one process: a float ULP or two
+	//(1.8e-7 at worst) on a few dozen values, in a different place each run.
+	constexpr double kSameBound = 1e-5;
+	const Raster raster   = kRasters.back();
+	const int w = raster.w, h = raster.h;
+	for( const Case& c : cases )
+	{
+		DirtyHost host;
+		auto configure = [ & ]( Rig& r ) {
+			r.Set( PT_CONTENT, static_cast< float >( c.content ) );
+			r.Set( PT_INTERVAL, 0.0f );
+		};
+
+		// What a host with default state gets.
+		std::vector< Floats > clean;
+		{
+			DirtyHost::Clean( 0, w, h );
+			Rig reference;
+			if( !reference.Init( w, h ) )
+				return 1;
+			configure( reference );
+			for( int f = 0; f < kFrames; ++f )
+			{
+				if( !reference.Render( 1 ) )
+					return 1;
+				clean.push_back( reference.Output() );
+			}
+		}
+
+		Rig rig;
+		FFGLViewportStruct viewport = {};
+		viewport.width              = static_cast< FFUInt32 >( w );
+		viewport.height             = static_cast< FFUInt32 >( h );
+		host.Dirty( 0, w, h, c.pendingError );
+		GLSnapshot before = GLSnapshot::Take();
+		const bool inited = rig.plugin.InitGL( &viewport ) == FF_SUCCESS;
+		const std::string initDiff = before.Diff( GLSnapshot::Take() );
+		DirtyHost::Clean( 0, w, h );
+		if( !inited || !rig.attach( w, h, nullptr ) )
+			return 1;
+		rig.plugin.SetClockScaleForTest( 1.0 );
+		configure( rig );
+
+		std::set< std::string > drawItems;
+		int failed = 0, pictures = 0;
+		double worstOff = 0.0;
+		for( int f = 0; f < kFrames; ++f )
+		{
+			rig.plugin.SetTime( f / 60.0 );
+			DirtyHost::Clean( rig.outputFBO, w, h );
+			glClear( GL_COLOR_BUFFER_BIT );
+			host.Dirty( rig.outputFBO, w, h, c.pendingError );
+			before = GLSnapshot::Take();
+			failed += rig.plugin.ProcessOpenGL( &rig.process ) != FF_SUCCESS;
+			std::istringstream items( before.Diff( GLSnapshot::Take() ) );
+			for( std::string item; items >> item; )
+				drawItems.insert( item );
+			DirtyHost::Clean( rig.outputFBO, w, h );
+			const Floats got   = rig.Output();
+			const Floats& want = clean[ static_cast< size_t >( f ) ];
+			double off         = 0.0;
+			for( size_t i = 0; i < got.size(); ++i )
+				off = std::max( off, static_cast< double >( std::abs( got[ i ] - want[ i ] ) ) );
+			pictures += off > kSameBound;
+			worstOff = std::max( worstOff, off );
+		}
+		std::string drawDiff;
+		for( const std::string& item : drawItems )
+			drawDiff += " " + item;
+
+		host.Dirty( 0, w, h, c.pendingError );
+		before = GLSnapshot::Take();
+		rig.plugin.DeInitGL();
+		const std::string deinitDiff = before.Diff( GLSnapshot::Take() );
+		DirtyHost::Clean( 0, w, h );
+
+		Check( initDiff.empty(), fmt( "%s: InitGL gives back the host's state (changed:%s)", c.what, initDiff.empty() ? " none" : initDiff.c_str() ) );
+		Check( drawDiff.empty() && failed == 0 && pictures == 0,
+		       fmt( "%s: %d frames give back the host's state (changed:%s); %d failed; %d of %d pictures differ from a "
+		            "default-state host's (worst %.2g, bound %.0e)",
+		            c.what, kFrames, drawDiff.empty() ? " none" : drawDiff.c_str(), failed, pictures, kFrames, worstOff, kSameBound ) );
+		Check( deinitDiff.empty(), fmt( "%s: DeInitGL gives back the host's state (changed:%s)", c.what, deinitDiff.empty() ? " none" : deinitDiff.c_str() ) );
+	}
+	return Verdict();
+}
+
+//===========================================================================
+// --construct: the FIRST constructor in the process takes microseconds and
+// touches no disk (Arena 7.29 deletes the SDK's prototype mid-instantiateGL
+// when it is slow); the log still opens, in InitGL. The folder is
+// $FICHE_LOG_DIR if set, else a fresh one under $TMPDIR whose path has a
+// quote and a space in it (the old `mkdir -p '...'` could never make it).
+// Run it as its own process: nothing may construct a Fiche before it.
+//===========================================================================
+int runConstruct( const Perturb& )
+{
+	std::printf( "\n=== construct: the first constructor takes microseconds and touches no disk; InitGL opens the log\n" );
+	std::string dir, base;
+	if( const char* given = std::getenv( "FICHE_LOG_DIR" ) )
+		dir = given;
+	else
+	{
+		const char* tmp = std::getenv( "TMPDIR" );
+		std::string pattern = std::string( tmp && *tmp ? tmp : "/tmp" ) + "/mftest-construct-XXXXXX";
+		std::vector< char > buffer( pattern.begin(), pattern.end() );
+		buffer.push_back( '\0' );
+		if( ::mkdtemp( buffer.data() ) == nullptr )
+			return 1;
+		base = buffer.data();
+		dir  = base + "/it's a log/fiche";
+		::setenv( "FICHE_LOG_DIR", dir.c_str(), 1 );
+	}
+	struct stat st {};
+	const bool existed = ::stat( dir.c_str(), &st ) == 0;
+
+	const auto t0         = std::chrono::steady_clock::now();
+	Fiche* const plugin   = new Fiche();
+	const auto t1         = std::chrono::steady_clock::now();
+	const double micros   = std::chrono::duration< double, std::micro >( t1 - t0 ).count();
+	const bool madeByCtor = !existed && ::stat( dir.c_str(), &st ) == 0;
+
+	FFGLViewportStruct viewport = {};
+	viewport.width              = 320;
+	viewport.height             = 180;
+	const bool inited           = plugin->InitGL( &viewport ) == FF_SUCCESS;
+	plugin->DeInitGL();
+	delete plugin;
+
+	// The log: a fiche.<date>.log in the folder with the build line in it.
+	bool logged = false;
+	std::vector< std::string > files;
+	if( DIR* d = ::opendir( dir.c_str() ) )
+	{
+		while( const dirent* e = ::readdir( d ) )
+			if( e->d_name[ 0 ] != '.' )
+				files.push_back( dir + "/" + e->d_name );
+		::closedir( d );
+	}
+	for( const std::string& file : files )
+	{
+		std::ifstream in( file );
+		const std::string text( ( std::istreambuf_iterator< char >( in ) ), std::istreambuf_iterator< char >() );
+		logged = logged || text.find( "plugin loaded build=" ) != std::string::npos;
+	}
+	if( !base.empty() )
+	{
+		for( const std::string& file : files )
+			::unlink( file.c_str() );
+		::rmdir( dir.c_str() );
+		::rmdir( ( base + "/it's a log" ).c_str() );
+		::rmdir( base.c_str() );
+	}
+
+	// One allocation and a few hundred parameter declarations: microseconds.
+	// A shell fork is milliseconds.
+	Check( micros < 1000.0 && !madeByCtor,
+	       fmt( "construct: %.0f us (bound 1,000); the log folder %s by the constructor%s", micros, madeByCtor ? "WAS MADE" : "was not made",
+	            existed ? " (it existed before: not judged)" : "" ) );
+	Check( inited && logged, fmt( "InitGL opened the log in %s: %s", dir.c_str(), logged ? "yes" : "NO" ) );
+	return Verdict();
+}
+
+//===========================================================================
 // --bench: GPU time per frame from GL_TIME_ELAPSED.
 //===========================================================================
 int runBench()
@@ -2939,7 +3547,9 @@ const std::vector< CheckEntry >& checks()
 		{ "shutter", runShutter, false },   { "hunt", runHunt, false },         { "stock", runStock, false },
 		{ "screen", runScreen, false },     { "filmed", runFilmed, false },     { "sync", runSync, false },
 		{ "endless", runEndless, false },
-		{ "resize", runResize, false },     { "state", runState, false },       { "fitts", runFitts, true },
+		{ "resize", runResize, false },     { "state", runState, false },       { "instant", runInstant, false },
+		{ "clock", runClock, false },       { "glstate", runGlState, false },   { "construct", runConstruct, false },
+		{ "fitts", runFitts, true },
 		{ "operator-law", runOperatorLaw, true }, { "cues", runCues, true },    { "names", runNames, true },
 	};
 	return list;
@@ -2997,6 +3607,10 @@ int runNegative( bool offlineOnly = false )
 	add( "operator-law", runOperatorLaw, "on the endless page, the view on the first tile, not its nearest copy", []( Perturb& p ) { p.handHooks = hand::kHookFarImage; } );
 	add( "endless", runEndless, "the endless page not wrapped: the tile's edge, and glass beyond it", []( Perturb& p ) { p.hooks = kHookNoWrap; } );
 	add( "cues", runCues, "ramp every control between keys", []( Perturb& p ) { p.cuesRamp = true; } );
+	add( "instant", runInstant, "every draw a new instant: no repeat guard", []( Perturb& p ) { p.clockHooks = Fiche::kClockHookNoRepeatGuard; } );
+	add( "instant", runInstant, "a control moved on a stopped clock waits out the repeats",
+	     []( Perturb& p ) { p.clockHooks = Fiche::kClockHookRepeatIgnoresControls; } );
+	add( "clock", runClock, "the hand-over frame steps from the wall clock to the host's", []( Perturb& p ) { p.clockHooks = Fiche::kClockHookStepAcrossSwitch; } );
 
 	if( offlineOnly )
 		cases.erase( std::remove_if( cases.begin(), cases.end(), []( const Case& c ) { return !isOffline( c.name ); } ), cases.end() );
@@ -3048,6 +3662,7 @@ int main( int argc, char** argv )
 			             "  --frames N        frames before reading back (default 60)\n"
 			             "  --moving          (with --out / --film) the picture pans 3 pixels a frame\n"
 			             "  --fps N           the synthetic clock's rate (default 60)\n"
+			             "  --repeat N        draw every instant N times at the same host time, as Resolume does (default 1)\n"
 			             "  --set \"Name=V\"    set a parameter by its display name (an option by its name). Repeatable.\n"
 			             "  --list            every parameter and its default\n"
 			             "  --pipe            raw RGBA frames in on stdin, out on stdout\n"
@@ -3056,7 +3671,8 @@ int main( int argc, char** argv )
 			             "  --expect          a draft of the fleet Arena gate's expectation\n\n"
 			             "  --trace           (with --frames) the hand's segments and state, frame by frame\n\n"
 			             "  checks: --identity --mips --dark --magnify --defocus --field --track --carriage --shutter --hunt --stock --screen\n"
-			             "          --filmed --sync --resize --state\n"
+			             "          --filmed --sync --endless --resize --state --instant --clock --glstate\n"
+			             "          --construct  (its own process: the first constructor, timed, and where the log opens)\n"
 			             "          no GL: --fitts --operator-law --cues --names\n"
 			             "          --negative   --bench\n"
 			             "  --offline         the checks and negative controls that need no GL context (CI)\n" );
@@ -3068,6 +3684,8 @@ int main( int argc, char** argv )
 			settings.push_back( argv[ ++i ] );
 		else if( argument == "--frames" && hasNext )
 			frames = std::atoi( argv[ ++i ] );
+		else if( argument == "--repeat" && hasNext )
+			g_repeat = std::max( 1, std::atoi( argv[ ++i ] ) );
 		else if( argument == "--fps" && hasNext )
 			fps = std::strtod( argv[ ++i ], nullptr );
 		else if( argument == "--clip" && hasNext )
