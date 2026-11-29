@@ -3,10 +3,12 @@
 > **AI-assisted project.** This codebase was created with [Claude](https://claude.com/claude-code)
 > (Anthropic), directed and reviewed by a human author. Its behaviour is measured rather
 > than asserted, by an offline harness that drives the plugin's own class in a headless GL
-> context, with 25 negative controls and 13 one-character mutants that prove the checks can
-> fail. It's **never been loaded into Resolume on macOS**. On Windows, a build of v0.1.0
-> loads, registers and renders in Resolume Arena 7.27.1 with all 39 host controls as
-> declared, on software rendering. The full rundown is under [Status](#status).
+> context, with 28 negative controls and 13 one-character mutants that prove the checks can
+> fail. In Resolume on macOS it's only been driven through Arena's REST API: v0.2.1 loads in
+> Arena 7.29, and its six presets are listed, recalled exactly and drawn there as stills on a
+> test picture, never watched moving. On Windows, a build of v0.1.0 loads, registers and
+> renders in Resolume Arena 7.27.1 with all 39 host controls as declared, on software
+> rendering; v0.2.1 on Windows: WINDOWS_PENDING. The full rundown is under [Status](#status).
 
 Your clip on a microfiche card, browsed on a reader by somebody in a hurry, as an FFGL
 effect for [Resolume](https://resolume.com) Arena and Avenue. Whip pans, crash zooms and a
@@ -140,16 +142,84 @@ zoom doesn't hold focus, the card bowed 0.3 mm between plates that don't close a
 more, a carriage with some give in it, and an operator who skims and searches, zooms
 out to travel more often than not, and isn't good at focusing.
 
+## Presets in Resolume's preset menu
+
+From v0.2.1, Resolume's own preset menu (the dropdown at the top of the effect's panel)
+has six presets for SW Fiche. Fiche has no Preset control, so all six are Arena-only:
+
+- **Library Rush**: somebody skimming fast and loose. Skimming, a 0.3 s dwell, a quick,
+  inaccurate hand, a crash zoom on most long moves, a poor focuser, a loose carriage and a
+  longer Shutter, so the smear runs further.
+- **Archive Negative**: a worn card read in order under a warm lamp. Silver Negative film
+  bowed 0.45 mm, heavy dust and scratches, a 3000 K lamp, a strong hotspot, more screen
+  grain and room light, and a slower, steadier operator than the defaults'.
+- **Diazo Blue**: the film look only. Diazo Blue stock on a flatter, cleaner card (a
+  0.15 mm bow, a little dust and scratching) under a cold, white lamp (6504 K), with a
+  gentle hotspot. It leaves the operator, Zoom and the lens as they are.
+- **Careful Reader**: reads in order, on the bar, at 30×. A slow, accurate hand, no crash
+  zooms, a good focuser, a tight carriage, the lens stopped down to f/5.6 on a nearly
+  parfocal zoom, and a short Shutter.
+- **Crash-Zoom Search**: hunts across the card on the beat at 40×. Searching, a 0.2 s
+  dwell, a fast, inaccurate hand, a crash zoom on every long move, a very poor focuser, the
+  loosest carriage, wide open at f/2 on a zoom that throws focus as far as it goes, and the
+  whole frame's Shutter.
+- **Endless Page**: the defaults' operator on the endless page, at 16×. It switches Layout
+  to Endless, so applying it to a card starts the operator again on a new page.
+
+`presets/arena.json` has the exact names and values; the
+[user guide](docs/USER-GUIDE.md) says what each control does.
+
+There's nothing to install: the first time Arena or Avenue loads Fiche, it writes them
+into `Documents/Resolume Arena/Presets/Video Effects/SW Fiche/` (Avenue's own folders in
+Avenue) before Resolume reads that folder. Loaded anywhere but Resolume, it writes
+nothing. No preset touches the framing (Position X, Position Y, Focus), the card
+(Columns, Rows, Content, Interval, Seed), the Title, Mix or Arena's Opacity. Only Careful
+Reader, Crash-Zoom Search and Endless Page set Zoom, and only Endless Page sets Layout.
+Every preset but Diazo Blue sets Operator to Auto, which the operator's controls need, so
+applying one in Manual hands the carriage back to the operator. Anything else a preset
+doesn't give a value goes back to its default. Fiche only replaces a preset it wrote and
+you haven't changed: edit one and yours stays, delete one and it stays gone. Delete the
+`SW Fiche` folder to get them all back, or set `STOATWORKS_ARENA_PRESETS=off` to stop it
+writing anything.
+
 ## Status
 
-**v0.2.0, 11 October 2026, and still early days.** v0.2.0 adds `Layout` (the endless
-page); v0.1.0, released on 9 October, didn't have it.
+**v0.2.1, and still early days.** v0.2.0 came out on 11 October 2026 with `Layout` (the
+endless page); v0.1.0, released on 9 October, didn't have it. v0.2.1 adds the presets
+above, and:
+
+- **Every view shows the same frame.** Resolume draws each moment two or three times, for
+  its preview, its output and its thumbnails, and Fiche took every draw as a step of the
+  reader. The later draws had no time in them, so no exposure to smear across: the motion
+  smear vanished from most views, and a Manual carriage lost its give. A repeat now moves
+  nothing, and a control moved while the clock is stopped still redraws at once.
+- **No jump a few frames after loading.** For its first few frames Fiche runs on its own
+  clock while it works out whether the host counts in seconds or milliseconds. The frame
+  it moved onto Resolume's clock leapt the operator a quarter of a second; it now steps by
+  one of the host's frames.
+- **It hands Resolume's drawing state back as it found it**, on load, on every frame and
+  on unload. A GL error Resolume left pending, or a pixel-upload buffer it left bound, no
+  longer stops it drawing.
+- **Loading no longer runs a shell command.** Creating the effect ran one to make the log
+  folder, 3.1 ms; it now takes microseconds (inside Resolume the first one also writes the
+  presets above). The log is made with its first line, and works under a home folder with
+  an apostrophe in its name.
+- **Content Filmed costs less** on frames where the camera exposes nothing. The picture is
+  the same.
+
+**macOS, v0.2.1 in Resolume Arena 7.29**: Resolume has only driven it through its REST
+API. It loads, and every one of the six presets is listed under SW Fiche and recalls
+exactly the values `presets/arena.json` asks for, read back through the API. Each was
+drawn there as a still on a test picture; none was watched moving, so the operator, and
+the fixes above, are proven by the harness, not in Resolume.
 
 ### Measured offline, on macOS
 
 `tools/verify.sh` passes on this Mac (Apple Silicon, macOS 26) against a fresh
 universal Release build. It runs every check at two rasters, 1280×720 and 320×180,
-and again on Apple's software renderer at 320×180. Here's what it shows:
+and again on Apple's software renderer at 320×180, apart from `--instant`, `--clock` and
+`--construct`, which are about the host rather than the driver and run on the GPU only.
+Here's what it shows:
 
 | check | result |
 | --- | --- |
@@ -171,26 +241,34 @@ and again on Apple's software renderer at 320×180. Here's what it shows:
 | `--fitts` | 1,590 pans over 900 s: durations a + b log2(D/W + 1) exactly; peak speed within **0.19%** of minimum jerk's 1.875 D/T; landing scatter **0.067 D** along (k 0.07) and **0.028 D** across (0.4 k), the same for short and long pans; **1,589 of 1,589** followed by a correction exactly when they missed |
 | `--operator-law` | 1,500 s in each Browse mode: the carriage on the card and the lens in range throughout; Reading **1,910 of 1,910** steps to the next view; Searching's jumps uniform (chi-square 38.5 on 46 degrees of freedom); on the endless page **1,777 of 1,777** moves (Reading) and **1,371 of 1,371** (Mixed) go to the nearest copy of their view, the carriage running on **110** tiles from the first; a seed browses identically twice |
 | `--resize`, `--state` | a new raster is a fresh card (**0 bytes** differ); the host's GL state comes back |
-| `--negative` | **25** deliberately wrong models, **25** caught |
+| `--instant` | from v0.2.1: every instant drawn three times, as Resolume draws it, is **to the bit** the instant drawn once, for the defaults' operator over 90 instants and for a Manual hand swept through a loose carriage at Shutter 1 and a filmed card over 60 each, at both rasters (v0.2.0: 89 of 90, 59 of 60 and 59 of 60 instants differed at 720p); paused, with Position X moved before each of 12 redraws, every redraw follows the control at once |
+| `--clock` | from v0.2.1: Resolume's undeclared millisecond clock (from 88,113,550) and a seconds one, each drawn once and three times an instant: the unit settles at the 4th instant, the operator steps one host frame (to 1e-6 s) on every new instant, the frame it moves onto the host's clock included, and **not at all** on a repeat (v0.2.0: that frame was 0.233 s out, and the 8 repeats drawn before the unit settled each moved it) |
+| `--glstate` | from v0.2.1: a host with its own GL state bound (program, vertex array, buffers, a pixel-upload buffer, framebuffers, textures on eight units, odd pixel-store settings, blend, depth, culling, scissor, colour mask, clear colour, and in one case a GL error left pending) gets every item back from InitGL, three frames and DeInitGL, live and filmed; no frame fails, and the picture is a default-state host's (exactly on the GPU, to 1e-5 on the software renderer). v0.2.0's InitGL leaked the vertex array, the array buffer, the unpack alignment and unit 3, and with a pixel-upload buffer bound or an error left pending, 3 of 3 frames failed |
+| `--construct` | from v0.2.1: the first constructor in a process takes **12–18 µs** (bound 1 ms) and makes no folder; the log opens in InitGL, under a path with a quote and a space in it (v0.2.0: 3,132 µs, and no log under a quoted path) |
+| repeat draws | from v0.2.1: 120 frames of the defaults' operator, and of a Manual hand swept through a loose carriage, drawn three times an instant are **byte-identical** to the same frames drawn once (v0.2.0: 1,166,442 and 11,055,360 of 27,648,000 bytes differed) |
+| Arena presets | from v0.2.1: the preset XML compiled in is what `presets/arena.json` says (the preset kit's `build . --check`) |
+| `--negative` | **28** deliberately wrong models, **28** caught |
 | mutation | **13** one-character mutants of the shipped GLSL and C++, **13** caught |
 | `tools/sweep.py` | all **34** controls measurably change the picture |
 | shaders | all 6 compile through `glslc`, not merely through Apple's driver |
 | the bundle | universal (`x86_64 arm64`), exports `plugMain`, ad-hoc signs; `oxbow` reports `SW Fiche` / `MF01` / `effect` and renders 120 frames through `plugMain` |
 
 Render cost is GPU time by `GL_TIME_ELAPSED`, the median of 120 frames after a warm-up,
-on a GPU shared with other work. At the defaults, with the operator browsing, it's
-**1.27 ms** at 720p, **2.40 ms** at 1080p and **9.09 ms** at 4K; with every pixel taking
-all 32 taps (a millimetre out of focus and panning), **1.46**, **2.75** and **10.05 ms**;
-filming a frame every 0.05 s, **1.35**, **2.59** and **9.65 ms**. At 4K that's more than
-half of a 60 fps frame. The taps scale with the pixels, and nothing trades taps for
-resolution yet. These are macOS figures only.
+on a GPU shared with other work, measured on v0.2.1. At the defaults, with the operator
+browsing, it's **1.32 ms** at 720p, **2.57 ms** at 1080p and **9.92 ms** at 4K; with every
+pixel taking all 32 taps (a millimetre out of focus and panning), **1.58**, **3.10** and
+**10.96 ms**; filming a frame every 0.05 s, **1.13**, **2.52** and **9.94 ms**. At 4K that's
+more than half of a 60 fps frame. The taps scale with the pixels, and nothing trades taps
+for resolution yet. These are macOS figures only.
 
 ### Not established
 
-It's **never been loaded into Resolume on macOS**. Everything above was compiled,
-rendered and measured offline against the plugin's own class in a headless CGL
+**In Resolume on macOS it's only been driven through Arena's REST API** (above): it
+loads, and its presets list, recall and draw as stills. Everything in the table was
+compiled, rendered and measured offline against the plugin's own class in a headless CGL
 context, plus an `oxbow` load. I haven't tested how the 34 controls read in Arena's
-inspector, or how the operator feels to somebody who's sat at an actual reader.
+inspector, the operator moving in Arena's own window, or how it feels to somebody who's
+sat at an actual reader.
 
 **Windows, in Resolume Arena 7.27.1** (win-lab, Mesa llvmpipe, no GPU, 2026-10-09): a
 build of v0.1.0, from before `Layout` was added, loads from Extra Effects, registers as
@@ -202,6 +280,7 @@ Speed, Accuracy, Crash Zoom, Focus Skill, Carriage Play and Parfocal) came out
 inconclusive, because the gate compares single grabs and the Auto operator moves the
 picture between them; `tools/sweep.py` proves all six on a fixed seed. Software
 rendering tells you nothing about a GPU or about speed.
+v0.2.1 on Windows: WINDOWS_PENDING.
 
 The laws the hand follows come from the motor-control literature (Fitts; Flash and
 Hogan; Harris and Wolpert; Elliott, Helsen and Chua), but the constants are typical
@@ -235,7 +314,15 @@ clock:
 ./build/mftest --out /tmp/fiche.png --size 1920x1080 --frames 120   # the test card
 ./build/mftest --list                                             # every control, kind and default
 ./build/mftest --trace --frames 600                               # what the hand does, frame by frame
-./build/mftest --defocus --field --track --hunt                   # each claim, measured
+./build/mftest --defocus                                         # each claim, measured: one check per call,
+./build/mftest --field                                           #   so run them one at a time
+./build/mftest --track
+./build/mftest --hunt
+./build/mftest --instant                                          # three draws an instant = one, to the bit
+./build/mftest --clock                                            # Resolume's clock, the hand-over, repeats
+./build/mftest --glstate                                          # the host's GL state handed back
+./build/mftest --construct                                        # the first constructor, in its own process
+./build/mftest --track --repeat 3                                 # any check, each instant drawn three times
 ./build/mftest --negative                                         # and the checks can fail
 ./build/mftest --bench                                            # 720p through 4K
 python3 tools/sweep.py                                            # no control is silently dead
@@ -251,6 +338,12 @@ ffmpeg -i in.mov -vf fps=60 -f rawvideo -pix_fmt rgba -s 1920x1080 - \
   | ./build/mftest --pipe --size 1920x1080 --script cues.txt \
   | ffmpeg -f rawvideo -pix_fmt rgba -s 1920x1080 -r 60 -i - out.mp4
 ```
+
+The presets in Resolume's menu are written by hand in `presets/arena.json`.
+`arena_presets.py build .`, from the fleet's preset kit
+(stoatworks-backend/resolume-presets), turns that into the XML under `presets/arena/`,
+which is committed and compiled into the plugin, and `tools/verify.sh` checks it is
+current.
 
 See [`CLAUDE.md`](CLAUDE.md) for the full command reference and
 [`AGENTS.md`](AGENTS.md) for the model and the traps.

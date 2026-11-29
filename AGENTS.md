@@ -27,10 +27,24 @@ evenly spaced across the last `Shutter` × dt: the exposure. Each state is the
 carriage position (the card point at the screen's centre, mm), the magnification
 and the focus knob (mm).
 
+**A repeat of the instant advances nothing** (v0.2.1, `Fiche::repeatDraw`). A draw
+whose host time moved by less than `kRepeatSeconds` (0.0005 s; raw units until the
+clock's unit is voted, where a repeat is exactly 0 either way) is Resolume drawing the
+same instant again for its preview, its output or a thumbnail: the hand, the camera,
+the beat, the clock and the unit vote stay put, and the screen is drawn from the
+exposure the instant already has. Up to `kMaxRepeats` (8) in a row; past that the
+clock has stopped and every draw counts again. One exception: a repeat that finds the
+hand's inputs (`hand::Settings`, the `Card`, Flatness) changed since the last counted
+draw is a control moved on a stopped clock, and is drawn again at dt 0, so it shows at
+once (with no smear: the exposure is Shutter × dt). See the traps.
+
 **The GPU**, in `Shaders.h`'s order:
 
 1. **copy** — the clip into the live texture (RGBA16F) in **linear light**, so every
-   average after it adds light, as a lens and an exposure do.
+   average after it adds light, as a lens and an exposure do. On a filmed card
+   (v0.2.1) the copy and step 2 run only on frames the camera exposes: the screen
+   reads only the store, so between exposures they went for nothing (output
+   byte-identical either way).
 2. **mip** — the live texture's mips, by hand: each texel the **area average** of its
    share of the level below (see the traps).
 3. **film** / **mip layer** — Content Filmed only: the step-and-repeat camera's
@@ -255,10 +269,90 @@ acts only through the operator's zooms; Manual's Focus is measured from best foc
 Layout is swept Manual at 2x, where the card's header and glass give way to the page;
 Title does nothing on the endless page (it has no header).
 
+### Resolume's habits, found for v0.2.1
+
+Each was a real defect, and each has a check that fails on v0.2.0's code.
+
+**Resolume draws each instant two or three times at one SetTime** (preview, output,
+thumbnails). The hand was integrated over the host's dt, which is 0 on a repeat, and
+the exposure is Shutter × dt: a repeat drew the carriage with no smear at all, so the
+whip pans vanished from every view but the first to draw, and a Manual hand at dt 0
+jumped the carriage onto Position X/Y and stopped it dead, so the grip's give never
+showed and the views disagreed about where the carriage was. Before the unit is voted
+the clock is the wall's, which also moves between two draws of one instant. **The
+fleet's repeat guard is `repeatDraw()`** (above). `--instant` found 89 of 90 (Auto),
+59 of 60 (Manual) and 59 of 60 (Filmed) instants wrong at 720p on the old code;
+verify.sh's "Repeat draws" step, 1,166,442 (Auto) and 11,055,360 (Manual) of
+27,648,000 bytes. Negative control: `kClockHookNoRepeatGuard`.
+
+**A repeat whose hand controls changed is redrawn with no time passing.** The guard
+alone made a control moved on a stopped clock (a paused host, the demo's Pause) wait
+out eight repeats before it showed. So a repeat that finds `hand::Settings`, the
+`Card` or Flatness changed since the last counted draw is drawn at dt 0, as every draw
+was before the guard, and the clock does not move. `Settings::operator==` compares
+every field: keep it complete when a field is added, or that control will wait out the
+repeats. `--instant`'s paused case (Position X moved before each of 12 redraws) and its
+negative control `kClockHookRepeatIgnoresControls` (8 of 12 wrong) cover it. A plain
+repeat keeps the smear of the frame it repeats; the dt-0 redraw has none.
+
+**The frame the vote settled on was a leap across two clocks.** Until four frames
+agree on the unit the hand runs on the wall clock, and the difference between that and
+the host's is the host's origin: anything (a day, for Resolume on a Mac). It was taken
+as elapsed time, so four or five frames after loading the operator leapt by the 0.25 s
+clamp in one frame, smeared across it: `--clock` found 1 of 39 steps off by 0.233 s,
+on both hosts. **On the settling frame dt is the host's own step, which the vote has
+just measured** (`settledStep`), clamped, and the plugin's own beat is not searched
+across the jump (`lastPhase = -1`). `--clock` drives the vote deterministically with
+`SetWallClockForTest`; negative control `kClockHookStepAcrossSwitch`.
+
+**A GL error the host left pending failed the draw; so did a bound pixel-unpack
+buffer.** An allocation is judged by `glGetError`, which answers with the OLDEST error
+pending, the host's too, so the clip's texture "failed" and ProcessOpenGL returned
+FF_FAIL; and with an unpack buffer bound, an upload pointer is an offset into the
+host's buffer. **Clear errors the host left pending before allocating**
+(`drainGLErrors`, before `ensureLive` and `ensureStore` allocate). `GLState.h` is now
+the fleet's `HostGLState`, round InitGL, ProcessOpenGL and DeInitGL: program, vertex
+array, array, pack and unpack buffers, draw and read framebuffers, pixel-store
+alignment and row length, units 0–4 plus 2D-array units 0–1, viewport, clear colour,
+blend, colour mask and caps, saved on entry and put back on every return; meanwhile
+no blend, depth, scissor or culling, every channel written, no pixel buffer bound.
+radar's `ScopedGLState`, which it replaces, guarded only ProcessOpenGL: InitGL leaked
+the vertex array, the array buffer, the unpack alignment and unit 3 (the bow texture
+is now unbound after it is made), and with a host unpack buffer bound 3 of 3 draws
+failed. `--glstate`.
+
+**The constructor ran a shell.** `diag::init()` in the constructor made the log
+folder with `std::system( "mkdir -p '…'" )`: 3,132 µs inside the host, and a single
+quote in the path ($HOME, or `FICHE_LOG_DIR`) ended the quoted word, so the folder was
+never made and nothing was logged. Arena 7.29 deinitialises one instance on another
+thread while it constructs the next, and deletes the SDK's prototype
+mid-instantiateGL behind a slow constructor. **Never call `diag::init` from the
+constructor**: InitGL calls it, under its `HostGLState`, and the folder is made by
+mkdir(2), one component at a time. A plugin that is only scanned, never instanced,
+writes no log now. The one thing the constructor does that may touch the disk is
+`installBundled` (the presets, below), only inside Arena or Avenue, and its logger
+`presetLog` calls `diag::init` itself so its line is not lost: don't write that the
+constructor touches no disk. **`FICHE_LOG_DIR` must be set before the first InitGL**
+now, not the first constructor. `--construct` must time the process's FIRST `Fiche`,
+so run it as its own process: verify.sh's "Constructor" step does, with
+`FICHE_LOG_DIR` at a fresh plain path; without it, `--construct` makes a folder under
+`$TMPDIR` with a quote and a space in its path.
+
+**Apple's software renderer is not bit-reproducible between two plugin instances in
+one process.** `--glstate` compares a dirtied host's picture with a default-state
+host's, which is a second instance; on the software renderer they differ by up to
+1.8e-7, in a different place each run (it failed one verify run at exact equality,
+1 of 3 frames). Cross-instance picture comparisons there need a tolerance: 1e-5. The
+GPU is exact (worst 0). `--instant` compares two rigs to the bit too, and verify.sh
+runs it on the GPU only, with `--clock` and `--construct`, as a fact about the host
+rather than the driver.
+
 ## Would this hold on another rasteriser, at another raster?
 
 Every check runs at 1280×720 and 320×180 on this Mac's GPU, and at 320×180 on
-Apple's software renderer (`tools/verify.sh`).
+Apple's software renderer (`tools/verify.sh`), except `--instant`, `--clock` and
+`--construct`, which run on the GPU only. Every picture check also passes with
+`--repeat 3` (each instant drawn three times, as Resolume does), run by hand for v0.2.1.
 
 - `--identity`: one half-float ULP of linear light, which the sRGB slope shrinks;
   holds whether the GPU rounds or truncates. 8-bit noise card: byte-exact.
@@ -287,11 +381,24 @@ Apple's software renderer (`tools/verify.sh`).
   tile over one pixel's footprint times the film's contrast, on a smooth clip (see the
   traps: a hard-edged clip would read the filter's 1/256 weight steps instead).
 - `--resize`: byte equality in one context.
+- `--instant`: every draw of an instant drawn three times against the instant drawn
+  once, to the bit, in two rigs on the GPU (both rasters; the guard is on host time,
+  not pixels); the paused case, each redraw the instant at dt 0, to the bit.
+- `--clock`: each new instant moves the hand by one host frame to 1e-6 s (printed
+  0.0000), each repeat by exactly 0, the unit settled by the 8th instant (4th
+  measured); one raster, since the clock is not a pixel.
+- `--glstate`: every state item exactly as handed over (API, not raster); the picture
+  to 1e-5 against a default-state host's, a second instance (exact on the GPU; Apple's
+  software renderer drifts by up to 1.8e-7 between instances, see the traps).
+- `--construct`: under 1 ms (a shell's fork and exec is milliseconds, the parameter
+  table microseconds); no folder made by the constructor; the log's build line found.
+- verify.sh's "Repeat draws": `cmp`, byte equality of 120 frames at 320×180, once
+  against three times, after a guard that the first and last frames differ.
 - `--fitts`, `--operator-law`: no GL; 4 σ of each estimator.
 
 ## A check that cannot fail is not a check
 
-`mftest --negative` runs 25 wrong models and requires each check to fail: the lens
+`mftest --negative` runs 28 wrong models and requires each check to fail: the lens
 2% strong (`--identity`, `--magnify`), plain-box mips (`--mips`), the cancelling
 coverage (`--dark`), the blur circle without its ( M + 1 ) and a cone of taps
 instead of a disc (`--defocus`), the bow's sign (`--field`), the picture shown the
@@ -303,7 +410,11 @@ frame's start (`--sync`), the store's exposures surviving a reallocation
 (`--resize`), Fitts without Shannon's + 1, a cubic ease and distance-blind scatter
 (`--fitts`), a biased search and, on the endless page, the view on the first tile
 rather than its nearest copy (`--operator-law`), the endless page not wrapped
-(`--endless`), and every cue ramping (`--cues`). 25 of 25 caught (2026-10-09).
+(`--endless`), every cue ramping (`--cues`), and from v0.2.1 every draw a new instant,
+with no repeat guard, and a control moved on a stopped clock left to wait out the
+repeats (`--instant`), and the hand-over frame stepped from the wall clock to the
+host's (`--clock`). The three new ones are the `Fiche::ClockHook` bits
+(`SetClockHooksForTest`). 28 of 28 caught (2026-11-29; 25 of 25 on 2026-10-09).
 
 `tools/mutate.sh` changes one character of the shipped code and requires the named
 check to fail, on a copy of the tree built from scratch:
@@ -324,7 +435,7 @@ check to fail, on a copy of the tree built from scratch:
 | GLSL a point before the tile moved a tile further, `p - CardSize` → `p + CardSize` | `--endless` |
 | C++ the nearest copy found from the sum, `planned.x - targetX` → `+` | `--operator-law` |
 
-13 of 13 caught (2026-10-09). The GLSL mutants prove the harness drives the shaders
+13 of 13 caught (2026-10-09, and again for v0.2.1). The GLSL mutants prove the harness drives the shaders
 the plugin ships, not a copy.
 
 ## Shape of the code
@@ -337,14 +448,22 @@ the plugin ships, not a copy.
       Controls.{h,cpp}    the parameter table (name, group, kind, default) and units
       Font.{h,cpp}        the title's 5 x 7 dot font and its box-mipped atlas
       Hash.h              PCG, the same integer arithmetic as the GLSL
-      GLState.h           the host's GL state, captured and put back
-      Diag.{h,cpp}        the log file, nothing else
+      GLState.h           HostGLState (the fleet's): the host's GL state, saved on entry
+                          to InitGL, ProcessOpenGL and DeInitGL and put back on every return
+      Diag.{h,cpp}        the log file, nothing else; opened by InitGL (or the preset
+                          installer's first line), never by the constructor
+      ArenaPresets.{h,cpp} the fleet kit's preset installer, vendored (do not edit here)
       PluginEntry.cpp     the bundle's own TU and build stamp
       StoatworksAbout*.h  the About block (generated by sync-about.py)
+    presets/
+      arena.json          the six Arena presets, by hand; arena-schema.json, harvested
+      arena/              their XML, built by the kit, committed, compiled in
+    cmake/ArenaPresets.cmake  embeds presets/arena/ (vendored by the kit)
     tools/
       mftest/main.cpp     the harness: render, --pipe/--film/--script/--trace, every check
       verify.sh           everything; mutate.sh, sweep.py, glslc.sh
-    demo/                 the browser demo: this C++ as WebAssembly (glue.cpp, gl_shim.cpp), vendor/ (the kit)
+    demo/                 the browser demo: this C++ as WebAssembly (glue.cpp, gl_shim.cpp,
+                          arena_presets_stub.cpp), vendor/ (the kit)
 
 ## What is genuinely verified, and what is assumed
 
@@ -364,20 +483,32 @@ exactly when they miss; the operator stays on the card, reads in order and searc
 uniformly; on the endless page it goes to the nearest copy of each view and runs on
 past the first tile, there is no header or glass anywhere, and the picture runs on
 across a tile's seam, bow, dust and scratches alike; a resize is a fresh card; the host's GL state comes back; every control
-moves the picture.
+moves the picture. From v0.2.1: every draw of an instant is the instant drawn once,
+and a control moved on a stopped clock shows on the first redraw; on Resolume's
+millisecond clock and a seconds one the hand steps one host frame on every instant,
+the switch onto the host's clock included; the host's GL state, a pending GL error and
+a bound pixel-unpack buffer included, survives InitGL, every frame and DeInitGL; the
+first constructor takes microseconds and opens no log; the compiled-in presets are
+`presets/arena.json`.
 
 **Assumed, not measured**: that a person at a reader moves like this (the laws are
 the motor-control literature's — Fitts 1954, Flash and Hogan 1985, Harris and
 Wolpert 1998, Elliott et al. 2001 — but the constants are typical, not one person's,
 and the hunt's rule is a model of a person, not a measurement of one); the film
 stocks' densities and dye colours (typical, not a datasheet's); the 0.4 mm acceptable
-blur; the lens's 2–75× range (a stretch). **Never loaded into Resolume on macOS.**
+blur; the lens's 2–75× range (a stretch). **In Resolume on macOS, only driven through
+its REST API** (2026-11-29, v0.2.1): Arena 7.29 loads it, lists all six presets and
+recalls each exactly (`arena_presets.py check`), and each was drawn there as a still on
+a test picture (`arena_presets.py shots`, a contact sheet); nobody has watched it move
+in Arena's window. The repeat guard, the clock switch, `HostGLState` and the quiet
+constructor are proven by the harness against what Arena does, not watched in Arena.
 On Windows the fleet's Arena gate passed 9 of 9 on Arena 7.27.1 (llvmpipe, 2026-10-09;
 expectation `plugin-bench/arena/expect/fiche.json`, drafted by `mftest --expect`): 26
 of 32 controls moved its picture, 31 under a precondition, none dead, and the six that
 steer the operator over seconds (Hand Speed, Accuracy, Crash Zoom, Focus Skill,
 Carriage Play, Parfocal) were inconclusive on single grabs of a moving reader, as the
-expectation's notes say. No OpenFX port; the browser demo is below.
+expectation's notes say. That was v0.1.0; v0.2.1 on Windows: WINDOWS_PENDING. No
+OpenFX port; the browser demo is below.
 
 ## The browser demo (2026-10-09)
 
@@ -388,14 +519,17 @@ expectation's notes say. No OpenFX port; the browser demo is below.
 - **`fiche-core.wasm` is the plugin's C++, unmodified**: Fiche.cpp, Hand, Reader, Font,
   Controls, Shaders and Diag, with the SDK's CFFGLPluginManager / CFFGLPlugin,
   CFFGLPluginInfo, FFGLLog, FFGLShader, FFGLScreenQuad and scoped bindings. Left out:
-  PluginEntry.cpp (the build stamp) and FFGL.cpp (plugMain). `-D__linux__` goes to the
+  PluginEntry.cpp (the build stamp), FFGL.cpp (plugMain) and, from v0.2.1,
+  ArenaPresets.cpp: the page has no Resolume preset folder, so
+  `demo/wasm/arena_presets_stub.cpp` links an `installBundled` that does nothing in its
+  place (build-wasm.sh compiles it and hashes it into the manifest). `-D__linux__` goes to the
   files that include the SDK only (FFGLPlatform.h). Committed, with
   `demo/wasm/inputs.sha256` pinning every input; rebuild with `demo/tools/build-wasm.sh`.
 - **The host** (`demo/wasm/glue.cpp`) constructs the plugin, reads its 39 declarations
   back through the SDK's host getters (the panel, About block included, is built from
   them) and forwards SetFloatParameter, SetTextParameter, SetTime and ProcessOpenGL as
   mftest's Rig does; never SetBeatInfo. `FICHE_LOG_DIR` must be set before the FIRST
-  constructor: Diag opens its log there.
+  InitGL (from v0.2.1; before, the first constructor): Diag opens its log there.
 - **The shim** (`demo/wasm/gl_shim.cpp`), six entry points. glShaderSource: the text must
   equal one of the page's assemblies of `shaders.js`, then the kit's `port()`.
   glEnable / glDisable / glIsEnabled: GL_PROGRAM_POINT_SIZE (GLState.h) is not in
@@ -430,21 +564,75 @@ expectation's notes say. No OpenFX port; the browser demo is below.
   R16F, Manual stayed within 1. The comparer fails: Seed 2 differs in 16% of pixels,
   Position Y 0.03 mm away in 34%, the Auto run one frame out of step in 12%; and before
   (a) the Manual case was worst 46, 83% of pixels. That comparison was made on
-  v0.1.0's sources; the .wasm was rebuilt with Layout on 2026-10-09 (check_shaders.py
-  holds it to the sources) and the comparison has not been repeated since.
+  v0.1.0's sources; the .wasm was rebuilt with Layout on 2026-10-09 and again for
+  v0.2.1 (check_shaders.py holds it to the sources), and the comparison has not been
+  repeated since.
 - **Seen, not a fault**: at an Interval of exactly three frames (0.05 s) Filmed differed on
   18 of 120 frames, by up to 179 levels, each page frame k matching mftest's k + 1 or
   k - 1. The camera's `filmClock >= interval` sits on the boundary and the kit's clock is
   a running sum of 1/60 where mftest's is k / 60, so the last bit picks the frame. Any
   host's clock does the same.
 - **Gaps, all said on the page**: no host beat (Sync keeps the plugin's own 120 BPM); the
-  browser's clock (Pause is no time passing, so no motion smear; Restart is a backward
-  jump); Title is sent on commit and the integers are number fields; the About buttons'
+  browser's clock (Pause is no time passing: from v0.2.1 a redraw of the paused instant
+  keeps the frame it paused on, smear and all, and only a control moved while paused
+  redraws it at dt 0, with no smear; Restart is a backward jump); Title is sent on
+  commit and the integers are number fields; the About buttons'
   `std::system()` does nothing in a browser, so the page also opens the plugin's own
   URLs; the filmed store (up to 256 MB) may be refused; the clip is unpadded; the shim.
 - **Console**: nothing locally, on Metal or SwiftShader. The live page logs one error that
   is not the page's: the zone's injected `/cdn-cgi/challenge-platform` inline script,
   refused by `script-src`, as on every `*-demo` host.
+
+## Arena-native presets (v0.2.1)
+
+Six presets in Resolume's own preset menu, written by the fleet kit
+(`~/Projects/infrastructure/stoatworks-backend/resolume-presets/`): Library Rush
+(Auto, Skimming, a short dwell, heavy crash zooms, a loose carriage), Archive Negative
+(a worn Silver Negative card under a warm lamp, read in order), Diazo Blue (the film
+look only: Diazo Blue stock, a flat clean card, a cold lamp; it leaves the operator and
+the lens), Careful Reader (Reading on the bar at 30×, accurate, a tight carriage,
+stopped down), Crash-Zoom Search (Searching on the beat at 40×, full crash zooms, a
+loose carriage) and Endless Page (Layout Endless at 16×, otherwise the defaults).
+Ledger keyed `MF01`.
+
+- **There is no Preset control, so every preset is Arena-only and
+  `presets/arena.json` is written by hand.** Edit it, then run
+  `python3 ~/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py build <worktree>`,
+  which writes `presets/arena/**.xml`. `cmake/ArenaPresets.cmake`
+  (`arena_presets_embed(fiche_core … MF01)`) compiles that in, so commit both: the
+  build needs nothing but CMake. verify.sh's "Arena presets" step runs the kit's
+  `build . --check` and fails if the XML is stale; it is skipped loudly when the kit is
+  missing (`ARENA_PRESETS_KIT` overrides the path to `arena_presets.py`).
+- **`keep` (no preset touches them):** Position X, Position Y and Focus (the framing),
+  Columns, Rows, Content, Interval and Seed (the card), Mix and Arena's Opacity. The
+  Title is text and Jump an event, and the About block is text and buttons: never
+  carried. **Each preset's own `leave` list** names what else it doesn't touch: Zoom
+  and Layout for Library Rush and Archive Negative, Layout for Careful Reader and
+  Crash-Zoom Search, the whole Operator group, Zoom, Aperture, Parfocal, Shutter and
+  Layout for Diazo Blue; Endless Page leaves nothing. A control a preset neither sets
+  nor leaves is written at its DEFAULT (so every preset puts Gutter back to 0.8 mm),
+  and a card change (Layout, Columns, Rows, Gutter) resets the hand, as it does by
+  hand: applying Endless Page to a card restarts the hand and rebuilds the card.
+- **Every preset that sets the operator's controls also sets Operator Auto**, which
+  they need; Diazo Blue sets neither. Only Careful Reader, Crash-Zoom Search and Endless
+  Page set Zoom; only Endless Page sets Layout.
+- **Choices are written by option NAME** ("Skimming", "Silver Negative", "Bar"),
+  looked up in `presets/arena-schema.json`'s stored values, never by position.
+- **Against a running Arena:** `arena_presets.py harvest <worktree>` re-reads the
+  control list into `presets/arena-schema.json` (redo it when a control changes);
+  `check` and `shots` need Arena restarted on the new build, because it reads the
+  preset folder once, at startup.
+- **The install:** the constructor calls `installBundled` once per process, only
+  inside Arena or Avenue. It replaces only a preset it wrote and the user hasn't
+  edited, and never deletes one, so a renamed or dropped preset stays on users' disks:
+  keep the names stable. `STOATWORKS_ARENA_PRESETS=off` stops it.
+  `source/ArenaPresets.{h,cpp}` and `cmake/ArenaPresets.cmake` are vendored by the
+  kit's `sync.sh`: fix the master, never here. The demo links
+  `demo/wasm/arena_presets_stub.cpp` instead.
+- Names are file names: Arena drops commas from a listed name, and the kit's `build`
+  refuses one.
+- In Arena 7.29 on macOS all six were listed, recalled exactly and drawn as stills on
+  a test picture, never watched moving.
 
 ## Open design questions
 

@@ -16,7 +16,7 @@ harness rather than captured from Resolume. Thirteen and a half seconds in, the 
 zoomed out to travel to another frame: the card's corner, its header and the glass beyond its
 edge are going past, smeared by the move and soft from a zoom that doesn't hold focus.*
 
-> **Before you rely on this:** released at **v0.2.0**, and still early days. The reader and the
+> **Before you rely on this:** this is **v0.2.1**, and it's still early days. The reader and the
 > hand are measured rather than asserted, by a harness that drives the plugin's own class: a
 > perfect reader showing one frame gives back the clip; a point out of focus becomes a uniform
 > disc of the radius geometric optics gives, to under 1%, and keeps its light; the card's bow,
@@ -25,15 +25,17 @@ edge are going past, smeared by the move and soft from a zoom that doesn't hold 
 > duration is Fitts's law and its profile minimum jerk; and the hunt turns where a reaction time
 > puts it, with the picture's blur following the knob. All 34 controls measurably change the
 > picture.
-> It's **never been loaded into Resolume on macOS**. The one host it's run in on a Mac is the
-> fleet's own test host, `oxbow`, for 120 frames.
+> On macOS, Resolume has only driven v0.2.1 through Arena's REST API: it loads in Arena 7.29, and
+> its six presets are listed, each recalls exactly, and each was drawn there as a still on a test
+> picture, never watched moving. The fleet's own test host, `oxbow`, has run it for 120 frames.
 > On Windows, a build of v0.1.0 loads, registers and renders in Resolume Arena 7.27.1, with every
 > control matching what the plugin declares. That was on software rendering, so it says nothing
 > about a GPU. The six controls that steer the operator over seconds (Hand Speed, Accuracy, Crash
 > Zoom, Focus Skill, Carriage Play, Parfocal) couldn't be shown moving there, because the operator
-> moves the picture between the test's grabs.
-> **Layout** (the endless page) is new in v0.2.0. It's measured offline like everything else,
-> but the Windows run above was of v0.1.0, before Layout existed, so no Resolume has shown it yet.
+> moves the picture between the test's grabs. v0.2.1 on Windows: WINDOWS_PENDING.
+> **Layout** (the endless page) came in v0.2.0. It's measured offline like everything else, but
+> the Windows run above was of v0.1.0, before Layout existed, so the only Resolume to have shown
+> it is Arena 7.29 on macOS, as a still (the Endless Page preset).
 > Try it on a spare layer before you put it in a show.
 >
 > This codebase was created with AI assistance, directed and reviewed by a human author.
@@ -130,6 +132,20 @@ longer; lower it and everything calms down. It's the first control to reach for.
 The hand runs on the host's clock. Every movement, every dwell and every reaction time is in
 seconds of the composition rather than frames, so the look is the same at 30 and 60 fps. A stall
 or a jump on the transport moves the hand on by a quarter of a second at most.
+
+For the first few frames after it loads, the plugin runs on its own steady clock while it works
+out whether the host counts time in seconds or milliseconds, then it switches to the host's. From
+v0.2.1 that switch moves the operator on by exactly one of the host's frames. Before, four or five
+frames after you added the effect, the operator leapt a quarter of a second in one frame, smeared
+across it.
+
+Resolume draws each frame more than once, for its preview, its output and its thumbnails, at the
+same moment. From v0.2.1 only the first draw of a moment moves the operator; the others show the
+same picture, smear and all. Before, each draw was a step of its own, and the later ones had no
+time in them, so no exposure to smear across: the motion smear was missing from most views, and a
+Manual carriage snapped onto Position X and Y with none of its give. While the host's clock is
+stopped, a redraw keeps the frame it stopped on, and a control you move still redraws at once,
+with no time passing (so without a smear).
 
 Everything random is seeded: where the operator goes next, how far each landing misses, which way
 the first turn of the knob goes, the card's bow, the dust and the scratches. The same **Seed**
@@ -293,15 +309,66 @@ up.
 
 ---
 
+## Presets in Resolume's preset menu
+
+From v0.2.1, Resolume's own preset menu, the dropdown at the top of the effect's panel, has six
+presets for SW Fiche. Fiche has no Preset control of its own, so all six are Arena-only:
+
+- **Library Rush**: somebody skimming fast and loose. **Browse** on Skimming, a 0.3 s **Dwell**,
+  a quick, inaccurate hand, a crash zoom on most long moves, a poor focuser, a loose carriage
+  (about 6 Hz) and **Shutter** at 0.8, so every pan smears further. The film and the rest of the
+  reader go back to the defaults.
+- **Archive Negative**: a worn card read in order under a warm lamp. **Silver Negative** film
+  bowed 0.45 mm, heavy dust and scratches, a 3000 K **Lamp**, a strong hotspot, more screen grain
+  and room light. The operator reads (**Reading**), dwells 1.5 s, moves a slower hand, crash-zooms
+  less and focuses better than the defaults' one.
+- **Diazo Blue**: the film look only. **Diazo Blue** stock on a flatter, cleaner card (a 0.15 mm
+  bow, a little dust and scratching) under a cold, white lamp (6504 K), with a gentle hotspot,
+  light grain and little room light. It leaves the operator, **Zoom** and the lens (**Aperture**,
+  **Parfocal**, **Shutter**) as they are, so it goes on top of any of the others.
+- **Careful Reader**: reads in order on the bar (**Sync** on Bar) at 30×, with a 2 s dwell. A
+  slow, accurate hand, no crash zooms, a good focuser, a tight carriage, the lens stopped down to
+  f/5.6 on a nearly parfocal zoom, and a short Shutter.
+- **Crash-Zoom Search**: hunts across the card on the beat at 40×. **Searching**, **Sync** on
+  Beat, a 0.2 s dwell, a fast, inaccurate hand, a crash zoom on every long move, a very poor
+  focuser, the loosest carriage, wide open at f/2 on a zoom that throws focus as far as it goes,
+  and the whole frame's Shutter. The hunt is long.
+- **Endless Page**: the defaults' operator on the endless page, at 16×. It switches **Layout**
+  to Endless, so applying it to a card starts the operator again on a new page.
+
+`presets/arena.json`, in the source, has the exact names and values; the groups above say what
+each value does.
+
+There's nothing to install. The first time Arena or Avenue loads Fiche, it writes them into
+`Documents/Resolume Arena/Presets/Video Effects/SW Fiche/` (Avenue's own folders in Avenue)
+before Resolume reads that folder, so they're there on the first launch. Loaded anywhere but
+Resolume, it writes nothing.
+
+They leave the framing (**Position X**, **Position Y**, **Focus**), the card (**Columns**,
+**Rows**, **Content**, **Interval**, **Seed**), the **Title**, **Mix** and Arena's own Opacity
+alone. Only Careful Reader, Crash-Zoom Search and Endless Page set **Zoom**; the other three keep
+yours. Only Endless Page sets **Layout**. Every preset but Diazo Blue sets **Operator** to Auto,
+which the operator's controls need, so applying one in Manual hands the carriage back to the
+operator. Anything else a preset doesn't give a value goes back to its default: **Gutter**, for
+one, goes back to 0.8 mm in all six, and a change to the card's layout or gutter starts the
+operator again, as it does when you move those controls by hand.
+
+Fiche only replaces a preset it wrote and you haven't changed: edit one and yours stays, delete
+one and it stays gone. Delete the whole `SW Fiche` folder to get them all back, or set the
+environment variable `STOATWORKS_ARENA_PRESETS=off` to stop it writing anything.
+
+---
+
 ## How it works
 
 Every frame:
 
 1. **The hand.** On the CPU, the operator is advanced by the host's frame time in millisecond
    steps: its plan of pans, zooms and turns of the knob, the carriage on its grip, and a quarter of
-   a second of history.
+   a second of history. It moves on once a moment, however many times Resolume draws it.
 2. **The clip.** The clip is copied in linear light (so every average after it adds light, as a
-   lens does) and a mip chain is built by area averaging.
+   lens does) and a mip chain is built by area averaging. With Content Filmed, only on the frames
+   the camera exposes.
 3. **The camera** (Filmed only). When the Interval comes round, the clip is exposed into the next
    frame of a stored card.
 4. **The screen.** For every pixel, the reader is integrated over the exposure: 17 snapshots of
@@ -319,18 +386,20 @@ filling the screen in focus, the reader gives the clip back.
 
 ## Performance
 
-Measured by the offline harness on a Mac (Apple silicon), GPU time per frame, median of 120 frames
-after a warm-up, on a GPU shared with other work:
+Measured on v0.2.1 by the offline harness on a Mac (Apple silicon), GPU time per frame, median of
+120 frames after a warm-up, on a GPU shared with other work:
 
 | | defaults, browsing | every pixel at 32 taps | filming every 0.05 s |
 | --- | --- | --- | --- |
-| 1280×720 | 1.27 ms | 1.46 ms | 1.35 ms |
-| 1920×1080 | 2.40 ms | 2.75 ms | 2.59 ms |
-| 3840×2160 | 9.09 ms | 10.05 ms | 9.65 ms |
+| 1280×720 | 1.32 ms | 1.58 ms | 1.13 ms |
+| 1920×1080 | 2.57 ms | 3.10 ms | 2.52 ms |
+| 3840×2160 | 9.92 ms | 10.96 ms | 9.94 ms |
 
-At 1080p that's about a seventh of a 60 fps frame. **At 4K it's more than half**: the taps scale
-with the pixels, and nothing trades taps for resolution yet. Filmed keeps the card in up to 256 MB
-of video memory, so each stored frame is smaller than the clip on a big grid at 4K.
+At 1080p that's about 15% of a 60 fps frame. **At 4K it's more than half**: the taps scale with
+the pixels, and nothing trades taps for resolution yet. Filmed keeps the card in up to 256 MB of
+video memory, so each stored frame is smaller than the clip on a big grid at 4K. From v0.2.1 a
+filmed card skips copying the clip on the frames where the camera exposes nothing (the screen
+then reads only the card), so those frames cost less and look the same.
 
 Nothing was timed inside Resolume, and nothing was timed on Windows.
 
@@ -363,23 +432,41 @@ white.
 **One frame of picture on a blank card.** Content is on Filmed: the camera fills a frame every
 Interval. Shorten Interval, or switch to Live.
 
-**The effect does nothing at all.** That's what a shader that won't compile looks like. The
-actual error is in the log:
+**The preview and the output don't match, or only one of them has the smear.** From v0.2.1 they
+should match. Resolume draws the same moment again for the preview, the output and a thumbnail,
+and each of those used to be a step of its own. If you still see it, it's a bug worth reporting,
+with the host and version.
+
+**A preset changed something you'd set.** A preset sets every control it doesn't leave alone,
+to its own value or else to the default, Gutter included. See Presets in Resolume's preset menu
+for what each one leaves.
+
+**Resolume stalls for a moment when you add the effect.** From v0.2.1 it shouldn't: creating the
+effect used to run a shell command, a few milliseconds' work, and now takes microseconds.
+
+**The effect does nothing at all.** That's what a shader that won't compile looks like. Before
+v0.2.1, a GL error Resolume left pending, or a pixel-upload buffer it left bound, could do the
+same; from v0.2.1 neither stops it drawing. The actual error is in the log:
 
 ```
 macOS    ~/Library/Logs/fiche/fiche.YYYY-MM-DD.log
 Windows  %LOCALAPPDATA%\fiche\logs\fiche.YYYY-MM-DD.log
 ```
 
-It records the GL vendor and version at load, and which shader failed if one did.
+It records the GL vendor and version at load, and which shader failed if one did. Inside Resolume
+it also records what the first instance did with the presets. From v0.2.1 the folder and the file
+are made with the first line logged rather than when the effect is created, and on macOS an
+apostrophe in your home folder's name no longer stops the log being written.
 
 ---
 
 ## Known limits
 
-- **Never loaded into Resolume on macOS**, and nothing has driven the controls in a host on a
-  Mac. How 34 controls in five groups read in the inspector is untested there. On Windows the
-  only host run is the fleet's automated gate in Arena 7.27.1, on software rendering.
+- **In Resolume on macOS it's only been driven through Arena's REST API**: v0.2.1 loads in
+  Arena 7.29 and its presets are listed, recalled and drawn there as stills, but nobody has
+  watched the operator move there, and how 34 controls in five groups read in the inspector is
+  untested. On Windows the only host run is the fleet's automated gate in Arena 7.27.1, on
+  software rendering, of v0.1.0. v0.2.1 on Windows: WINDOWS_PENDING.
 - **The laws are real; the person isn't.** Fitts's law, minimum-jerk movement, scatter in
   proportion to distance and corrective submovements come from the motor-control literature, but
   the constants are typical ones rather than any one person's, and the hunt's rule is a model of a
@@ -394,8 +481,9 @@ It records the GL vendor and version at load, and which shader failed if one did
   frames come round again every tile, which is always about 141 mm across (the card's grid and
   one more gutter) and as tall as its rows.
 - **4K costs more than half a 60 fps frame** (see Performance).
-- **No presets**, no audio input (Resolume can drive any control from audio, and Sync takes the
-  beat), and no OpenFX version.
+- **No Preset control.** The six presets are in Resolume's own menu (see Presets in Resolume's
+  preset menu), so another FFGL host doesn't get them. No audio input (Resolume can drive any
+  control from audio, and Sync takes the beat), and no OpenFX version.
 - **There's a browser demo** at [fiche-demo.stoatworks-labs.com](https://fiche-demo.stoatworks-labs.com).
   It runs the plugin itself rather than a port, compiled to WebAssembly and drawing with its own
   shaders in WebGL2. The page plays host: it sends no beat (Sync keeps the plugin's own 120 BPM),
