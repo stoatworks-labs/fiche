@@ -507,7 +507,7 @@ expectation `plugin-bench/arena/expect/fiche.json`, drafted by `mftest --expect`
 of 32 controls moved its picture, 31 under a precondition, none dead, and the six that
 steer the operator over seconds (Hand Speed, Accuracy, Crash Zoom, Focus Skill,
 Carriage Play, Parfocal) were inconclusive on single grabs of a moving reader, as the
-expectation's notes say. That was v0.1.0; v0.2.1 on Windows: WINDOWS_PENDING. No
+expectation's notes say. That was v0.1.0; v0.2.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none. No
 OpenFX port; the browser demo is below.
 
 ## The browser demo (2026-10-09)

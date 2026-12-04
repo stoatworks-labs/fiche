@@ -8,7 +8,7 @@
 > Arena 7.29, and its six presets are listed, recalled exactly and drawn there as stills on a
 > test picture, never watched moving. On Windows, a build of v0.1.0 loads, registers and
 > renders in Resolume Arena 7.27.1 with all 39 host controls as declared, on software
-> rendering; v0.2.1 on Windows: WINDOWS_PENDING. The full rundown is under [Status](#status).
+> rendering; v0.2.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none. The full rundown is under [Status](#status).
 
 Your clip on a microfiche card, browsed on a reader by somebody in a hurry, as an FFGL
 effect for [Resolume](https://resolume.com) Arena and Avenue. Whip pans, crash zooms and a
@@ -280,7 +280,7 @@ Speed, Accuracy, Crash Zoom, Focus Skill, Carriage Play and Parfocal) came out
 inconclusive, because the gate compares single grabs and the Auto operator moves the
 picture between them; `tools/sweep.py` proves all six on a fixed seed. Software
 rendering tells you nothing about a GPU or about speed.
-v0.2.1 on Windows: WINDOWS_PENDING.
+v0.2.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 
 The laws the hand follows come from the motor-control literature (Fitts; Flash and
 Hogan; Harris and Wolpert; Elliott, Helsen and Chua), but the constants are typical

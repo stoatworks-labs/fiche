@@ -184,7 +184,7 @@ table (`Controls.cpp`).
 - In Resolume on macOS only driven through its REST API (Arena 7.29, v0.2.1: loads,
   six presets listed, recalled exactly and drawn as stills; never watched moving). On
   Windows only the fleet's Arena gate (9/9 on Arena 7.27.1, llvmpipe, 2026-10-09,
-  v0.1.0); v0.2.1 on Windows: WINDOWS_PENDING.
+  v0.1.0); v0.2.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 - No OpenFX port.
 
 ## Diagnostics

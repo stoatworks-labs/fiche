@@ -32,7 +32,7 @@ edge are going past, smeared by the move and soft from a zoom that doesn't hold 
 > control matching what the plugin declares. That was on software rendering, so it says nothing
 > about a GPU. The six controls that steer the operator over seconds (Hand Speed, Accuracy, Crash
 > Zoom, Focus Skill, Carriage Play, Parfocal) couldn't be shown moving there, because the operator
-> moves the picture between the test's grabs. v0.2.1 on Windows: WINDOWS_PENDING.
+> moves the picture between the test's grabs. v0.2.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 > **Layout** (the endless page) came in v0.2.0. It's measured offline like everything else, but
 > the Windows run above was of v0.1.0, before Layout existed, so the only Resolume to have shown
 > it is Arena 7.29 on macOS, as a still (the Endless Page preset).
@@ -466,7 +466,7 @@ apostrophe in your home folder's name no longer stops the log being written.
   Arena 7.29 and its presets are listed, recalled and drawn there as stills, but nobody has
   watched the operator move there, and how 34 controls in five groups read in the inspector is
   untested. On Windows the only host run is the fleet's automated gate in Arena 7.27.1, on
-  software rendering, of v0.1.0. v0.2.1 on Windows: WINDOWS_PENDING.
+  software rendering, of v0.1.0. v0.2.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 - **The laws are real; the person isn't.** Fitts's law, minimum-jerk movement, scatter in
   proportion to distance and corrective submovements come from the motor-control literature, but
   the constants are typical ones rather than any one person's, and the hunt's rule is a model of a
